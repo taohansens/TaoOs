@@ -6,6 +6,7 @@ extern crate alloc;
 #[macro_use]
 mod serial;
 mod allocator;
+mod idt;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -28,8 +29,11 @@ unsafe fn outb(port: u16, val: u8) {
 pub extern "C" fn _start() -> ! {
     // 1. Inicializa o alocador de memória real (Linked List Heap de 16 MB)
     allocator::init_heap();
+    // 2. Inicializa a IDT 64-bits para capturar falhas (#PF, #GP, #UD, #DF, #DE)
+    idt::init_idt();
 
     serial_println!("[TaoOS] Kernel 64-bits inicializado (Ring 0)");
+    serial_println!("[TaoOS] IDT 64-bits carregada (vetores #DE, #UD, #DF, #GP, #PF)");
     serial_println!(
         "[TaoOS] Heap ativo: 0x{:x} .. 0x{:x} ({} MB)",
         allocator::HEAP_START,
