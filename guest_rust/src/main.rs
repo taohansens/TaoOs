@@ -6,6 +6,7 @@ extern crate alloc;
 #[macro_use]
 mod serial;
 mod allocator;
+mod elf;
 mod idt;
 mod syscall;
 
@@ -76,37 +77,28 @@ pub extern "C" fn _start() -> ! {
         let res_bytes = json_result.as_bytes();
         core::ptr::copy_nonoverlapping(res_bytes.as_ptr(), result_ptr, res_bytes.len());
 
-        // 4. Salta para o User-Space (Ring 3) usando uma stack em 24 MB (0x1800000)
-        serial_println!("[TaoOS] Saltando para Ring 3 (User-Space)...");
-        syscall::enter_ring3(user_space_main as *const () as u64, 0x1800000);
-    }
-}
+        // 4. Carrega o binário ELF64 externo injetado pelo Host em 32 MB (0x2000000)
+        let elf_len = *(0x1FFFFF8 as *const u64) as usize;
+        let elf_base = 0x2000000 as *const u8;
 
-/// Código rodando 100% em Ring 3 (sem privilégios de hardware!)
-/// Não pode executar `hlt` nem `out`; só conversa com o TaoOS via `syscall`!
-extern "C" fn user_space_main() -> ! {
-    let msg = b"[User-Space Ring 3] Ola! Executando sem privilegios e chamando sys_write via syscall!\n";
-    unsafe {
-        // sys_write(fd=1, buf=msg, count=msg.len())
-        asm!(
-            "syscall",
-            in("rax") 1u64,
-            in("rdi") 1u64,
-            in("rsi") msg.as_ptr(),
-            in("rdx") msg.len(),
-            lateout("rcx") _,
-            lateout("r11") _,
-            lateout("rax") _,
-            options(nostack)
-        );
-
-        // sys_exit(0)
-        asm!(
-            "syscall",
-            in("rax") 60u64,
-            in("rdi") 0u64,
-            options(noreturn)
-        );
+        serial_println!("[TaoOS] Carregando ELF64 de {} bytes em 0x2000000...", elf_len);
+        match elf::load_elf(elf_base, elf_len) {
+            Ok(loaded) => {
+                syscall::set_program_break(loaded.brk_start);
+                serial_println!(
+                    "[TaoOS] ELF64 pronto! Entrypoint: 0x{:x}, brk_start: 0x{:x}",
+                    loaded.entry,
+                    loaded.brk_start
+                );
+                serial_println!("[TaoOS] Saltando para Ring 3 (User-Space)...");
+                syscall::enter_ring3(loaded.entry, 0x1800000);
+            }
+            Err(e) => {
+                serial_println!("[TaoOS ERRO ELF] {}", e);
+                asm!("hlt");
+                loop {}
+            }
+        }
     }
 }
 

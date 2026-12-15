@@ -1,9 +1,19 @@
 use core::arch::{asm, global_asm};
+use core::sync::atomic::{AtomicU64, Ordering};
 
 const IA32_EFER: u32 = 0xC000_0080;
 const IA32_STAR: u32 = 0xC000_0081;
 const IA32_LSTAR: u32 = 0xC000_0082;
 const IA32_FMASK: u32 = 0xC000_0084;
+
+static BRK_START: AtomicU64 = AtomicU64::new(0x2400000);
+static CURRENT_BRK: AtomicU64 = AtomicU64::new(0x2400000);
+const BRK_MAX: u64 = 0x3F00000;
+
+pub fn set_program_break(addr: u64) {
+    BRK_START.store(addr, Ordering::Relaxed);
+    CURRENT_BRK.store(addr, Ordering::Relaxed);
+}
 
 #[repr(C, packed)]
 struct Tss {
@@ -148,6 +158,19 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
                 count as u64
             } else {
                 u64::MAX // -1 (EBADF)
+            }
+        }
+        // Linux sys_brk(addr)
+        12 => {
+            let cur = CURRENT_BRK.load(Ordering::Relaxed);
+            let min = BRK_START.load(Ordering::Relaxed);
+            if arg1 == 0 {
+                cur
+            } else if arg1 >= min && arg1 <= BRK_MAX {
+                CURRENT_BRK.store(arg1, Ordering::Relaxed);
+                arg1
+            } else {
+                cur
             }
         }
         // Linux sys_exit(status)

@@ -24,6 +24,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - Ordem obrigatória de `User Data` e `User Code` na GDT para o `sysretq` e papel do **TSS** (`rsp0`).
    - Configuração das MSRs (`EFER.SCE`, `STAR`, `LSTAR`, `FMASK`), troca de stack no `syscall_entry` e salto via `iretq`.
 
+5. **[Etapa 5 — ELF64 Loader e `sys_brk` (Programas Externos)](etapa-05-elf64-loader.md)**
+   - Anatomia do cabeçalho `Elf64Ehdr` e segmentos `PT_LOAD` (cópia + zeragem de `.bss`).
+   - Isolamento de faixa de memória User-Space (`0x2400000..0x4000000`) e implementação da syscall Linux `sys_brk` (`12`).
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)

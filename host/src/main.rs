@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 mod setup64;
 
-fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
+fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
     let kvm = Kvm::new().unwrap();
     let vm = kvm.create_vm().unwrap();
     let mem_size = 0x4000000; // 64MB (mapeados via 32 Huge Pages de 2MB em setup64.rs)
@@ -27,6 +27,13 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Du
     let mut payload = raw_html.into_bytes();
     payload.push(0); 
     unsafe { std::ptr::copy_nonoverlapping(payload.as_ptr(), load_addr.add(0x100000), payload.len()); }
+
+    // Injetando o binário ELF64 externo em 32 MB (0x2000000) e seu tamanho em 0x1FFFFF8
+    unsafe {
+        let elf_len = user_elf.len() as u64;
+        std::ptr::write(load_addr.add(0x1FFFFF8) as *mut u64, elf_len);
+        std::ptr::copy_nonoverlapping(user_elf.as_ptr(), load_addr.add(0x2000000), user_elf.len());
+    }
 
     let mem_region = kvm_userspace_memory_region {
         slot: 0, guest_phys_addr: 0x0, memory_size: mem_size as u64, userspace_addr: load_addr as u64, flags: 0,
@@ -92,12 +99,17 @@ fn main() {
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
-    
+    let user_elf = Arc::new(
+        std::fs::read("../user_app/target/x86_64-unknown-none/release/user_app")
+            .expect("Compile o user_app antes: cd ../user_app && ./build.sh"),
+    );
+
     let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs
     let mut handles = vec![];
 
     for i in 0..num_instances {
         let code_clone = Arc::clone(&code);
+        let elf_clone = Arc::clone(&user_elf);
         
         // Simulando um texto sujo que o Host baixou da internet
         let raw_html = format!(
@@ -108,7 +120,7 @@ fn main() {
         );
         
         let handle = thread::spawn(move || {
-            spawn_microvm(i, code_clone, raw_html)
+            spawn_microvm(i, code_clone, elf_clone, raw_html)
         });
         handles.push(handle);
     }
