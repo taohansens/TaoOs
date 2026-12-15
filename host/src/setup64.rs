@@ -21,6 +21,12 @@ pub unsafe fn setup_long_mode(vcpu: &VcpuFd, mem_ptr: *mut u8) {
         *pd.add(i) = phys_addr | 0x87;
     }
 
+    // Mapear região MMIO (0xD000_0000 .. 0xD020_0000) para VirtIO-MMIO
+    // 0xD000_0000 está em PDPT[3] (3 GB) e PD[128] (256 MB dentro do 4º GB)
+    let pd_mmio = mem_ptr.add(0x5000) as *mut u64;
+    *pdpt.add(3) = 0x5003; // PDPT[3] aponta para PD_MMIO
+    *pd_mmio.add(128) = 0xD000_0000 | 0x9B; // Present | RW | PWT | PCD | HugePage (uncacheable MMIO)
+
     // 2. Configurar a GDT (Global Descriptor Table)
     let gdt = mem_ptr.add(0x4000) as *mut u64;
     *gdt.offset(0) = 0; // Null descriptor

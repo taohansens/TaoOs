@@ -40,6 +40,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - `KVM_CREATE_IRQCHIP` + `PIT2`, remapeamento do PIC 8259 e Timer 500 Hz (`IRQ0 -> 0x20`).
    - Escalonador Round-Robin com troca de `IA32_FS_BASE`, `clone`, `futex` e validação real com `pthread_create`/`pthread_mutex_lock`/`pthread_join`.
 
+9. **[Etapa 9 — `VirtIO-Net` (MMIO) e Pilha TCP/IP (`smoltcp`)](etapa-09-virtio-net-e-smoltcp.md)**
+   - Mapeamento MMIO em `0xD000_0000`, Virtqueues RX/TX Zero-Copy e Gateway User-Space (`10.0.2.2`) sem `tap0`.
+   - Driver modular (`feature = "net"`) validado com ARP + ICMP Ping (`10.0.2.15` ↔ `10.0.2.2`).
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)

@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod setup64;
+mod virtio_net;
 
 fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
     let kvm = Kvm::new().unwrap();
@@ -61,10 +62,27 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, 
 
     let mut exec_time = Duration::ZERO;
     let mut result_json = String::new();
+    let mut vnet = virtio_net::VirtioNetHost::new();
     let start_time = Instant::now(); 
 
     loop {
         match vcpu.run().unwrap() {
+            VcpuExit::MmioRead(addr, data) => {
+                if addr >= virtio_net::VIRTIO_MMIO_BASE
+                    && addr < virtio_net::VIRTIO_MMIO_BASE + virtio_net::VIRTIO_MMIO_SIZE
+                {
+                    vnet.mmio_read(addr - virtio_net::VIRTIO_MMIO_BASE, data);
+                }
+            }
+            VcpuExit::MmioWrite(addr, data) => {
+                if addr >= virtio_net::VIRTIO_MMIO_BASE
+                    && addr < virtio_net::VIRTIO_MMIO_BASE + virtio_net::VIRTIO_MMIO_SIZE
+                {
+                    unsafe {
+                        vnet.mmio_write(addr - virtio_net::VIRTIO_MMIO_BASE, data, load_addr);
+                    }
+                }
+            }
             VcpuExit::IoOut(addr, data) => {
                 match addr {
                     0x3f8 => {

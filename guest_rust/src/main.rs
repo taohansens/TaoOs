@@ -11,6 +11,8 @@ mod idt;
 mod sched;
 mod syscall;
 mod timer;
+#[cfg(feature = "net")]
+mod virtio_net;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -38,6 +40,9 @@ pub extern "C" fn _start() -> ! {
         allocator::HEAP_START + allocator::HEAP_SIZE,
         allocator::HEAP_SIZE / (1024 * 1024)
     );
+
+    #[cfg(feature = "net")]
+    virtio_net::init_and_ping_test();
 
     // 2. Teste rápido de alocação e liberação (dealloc) real no Heap
     {

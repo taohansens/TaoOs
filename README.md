@@ -157,7 +157,8 @@ TaoOS is being built step-by-step from scratch as an experimental bare-metal OS 
 - [x] **Step 6 — Linux `libc` (`glibc`) Compatibility**: Running real static C binaries (`printf`, `malloc`/`free`, `exit(0)`) with `auxv`, SSE/XMM (`CR4.OSFXSR`), `arch_prctl` (`FS_BASE`), `mmap`, `fstat`, `uname`, `getrandom`, and `exit_group`. ([docs](docs/etapa-06-libc-e-syscalls-linux.md))
 - [x] **Step 7 — Real-World Benchmark (`QuickJS` ES2023)**: Running a 2.1 MB static JavaScript engine in Ring 3 (~2.4 ms JS execution). ([docs](docs/etapa-07-quickjs-benchmark.md))
 - [x] **Step 8 — Real Preemptive Multithreading**: `KVM_CREATE_IRQCHIP` + `PIT2` 500 Hz timer, Round-Robin scheduler with per-thread `FS_BASE`, `clone`, `futex`, and real C `pthread_create`/`pthread_mutex_lock`/`pthread_join`. ([docs](docs/etapa-08-multithreading-preemptivo.md))
-- [ ] **Step 9 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run larger runtimes natively.
+- [x] **Step 9 — VirtIO-Net (MMIO) & TCP/IP (`smoltcp`)**: Modular `VirtIO-MMIO` driver at `0xD000_0000` with zero-copy RX/TX Virtqueues, `smoltcp` IPv4 stack (`10.0.2.15/24`), and user-space gateway (`10.0.2.2`) validated with ARP + ICMP Ping. ([docs](docs/etapa-09-virtio-net-e-smoltcp.md))
+- [ ] **Step 10 — User-Space Sockets & HTTP Server / Real Internet Bridge**: Expose `socket`/`bind`/`listen`/`accept`/`recv`/`send` syscalls to Ring 3 and bridge TCP traffic to the host network.
 
 See [`docs/`](docs/README.md) for detailed technical notes on each step.
 
