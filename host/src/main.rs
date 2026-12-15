@@ -34,6 +34,12 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Du
     unsafe { vm.set_user_memory_region(mem_region).unwrap(); }
 
     let vcpu = vm.create_vcpu(0).unwrap();
+
+    // Injeta os recursos suportados da CPU física (PAE, Long Mode, etc.) na vCPU
+    // Kernels Linux/KVM mais recentes exigem CPUID configurado antes de aceitar EFER.LME no set_sregs
+    let cpuid = kvm.get_supported_cpuid(kvm_bindings::KVM_MAX_CPUID_ENTRIES).unwrap();
+    vcpu.set_cpuid2(&cpuid).unwrap();
+
     unsafe { setup64::setup_long_mode(&vcpu, load_addr); }
 
     let mut regs = vcpu.get_regs().unwrap();
