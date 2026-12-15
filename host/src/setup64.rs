@@ -10,14 +10,15 @@ pub unsafe fn setup_long_mode(vcpu: &VcpuFd, mem_ptr: *mut u8) {
     let pdpt = mem_ptr.add(0x2000) as *mut u64;
     let pd   = mem_ptr.add(0x3000) as *mut u64;
 
-    // Flags: 0x3 (Present | Read/Write)
-    // 0x80 (Huge Page 2MB - Bit 7) -> 0x83
-    *pml4 = 0x2003; // PML4[0] aponta para o PDPT
-    *pdpt = 0x3003; // PDPT[0] aponta para o PD
+    // Flags: 0x7 (Present | Read/Write | User)
+    // 0x80 (Huge Page 2MB - Bit 7) -> 0x87
+    // O bit User (0x04) permite que código em Ring 3 acesse a memória mapeada
+    *pml4 = 0x2007; // PML4[0] aponta para o PDPT
+    *pdpt = 0x3007; // PDPT[0] aponta para o PD
 
     for i in 0..32 {
         let phys_addr = (i as u64) * 0x200000;
-        *pd.add(i) = phys_addr | 0x83;
+        *pd.add(i) = phys_addr | 0x87;
     }
 
     // 2. Configurar a GDT (Global Descriptor Table)

@@ -7,6 +7,7 @@ extern crate alloc;
 mod serial;
 mod allocator;
 mod idt;
+mod syscall;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -15,15 +16,6 @@ use alloc::vec::Vec;
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-unsafe fn outb(port: u16, val: u8) {
-    asm!(
-        "out dx, al",
-        in("dx") port,
-        in("al") val,
-        options(nomem, nostack, preserves_flags)
-    );
-}
-
 #[no_mangle]
 #[link_section = ".text.boot"]
 pub extern "C" fn _start() -> ! {
@@ -31,9 +23,12 @@ pub extern "C" fn _start() -> ! {
     allocator::init_heap();
     // 2. Inicializa a IDT 64-bits para capturar falhas (#PF, #GP, #UD, #DF, #DE)
     idt::init_idt();
+    // 3. Configura GDT com descritores Ring 3, TSS e MSRs de syscall/sysretq
+    syscall::init_gdt_and_syscall();
 
     serial_println!("[TaoOS] Kernel 64-bits inicializado (Ring 0)");
     serial_println!("[TaoOS] IDT 64-bits carregada (vetores #DE, #UD, #DF, #GP, #PF)");
+    serial_println!("[TaoOS] GDT Ring 3, TSS e MSRs syscall/sysretq configurados");
     serial_println!(
         "[TaoOS] Heap ativo: 0x{:x} .. 0x{:x} ({} MB)",
         allocator::HEAP_START,
@@ -81,11 +76,38 @@ pub extern "C" fn _start() -> ! {
         let res_bytes = json_result.as_bytes();
         core::ptr::copy_nonoverlapping(res_bytes.as_ptr(), result_ptr, res_bytes.len());
 
-        outb(0x99, 1);
-        asm!("hlt");
+        // 4. Salta para o User-Space (Ring 3) usando uma stack em 24 MB (0x1800000)
+        serial_println!("[TaoOS] Saltando para Ring 3 (User-Space)...");
+        syscall::enter_ring3(user_space_main as *const () as u64, 0x1800000);
     }
+}
 
-    loop {}
+/// Código rodando 100% em Ring 3 (sem privilégios de hardware!)
+/// Não pode executar `hlt` nem `out`; só conversa com o TaoOS via `syscall`!
+extern "C" fn user_space_main() -> ! {
+    let msg = b"[User-Space Ring 3] Ola! Executando sem privilegios e chamando sys_write via syscall!\n";
+    unsafe {
+        // sys_write(fd=1, buf=msg, count=msg.len())
+        asm!(
+            "syscall",
+            in("rax") 1u64,
+            in("rdi") 1u64,
+            in("rsi") msg.as_ptr(),
+            in("rdx") msg.len(),
+            lateout("rcx") _,
+            lateout("r11") _,
+            lateout("rax") _,
+            options(nostack)
+        );
+
+        // sys_exit(0)
+        asm!(
+            "syscall",
+            in("rax") 60u64,
+            in("rdi") 0u64,
+            options(noreturn)
+        );
+    }
 }
 
 #[panic_handler]
