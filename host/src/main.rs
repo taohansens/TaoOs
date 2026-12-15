@@ -8,7 +8,13 @@ use std::time::{Duration, Instant};
 mod setup64;
 mod virtio_net;
 
-fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
+fn spawn_microvm(
+    _worker_id: usize,
+    code: Arc<Vec<u8>>,
+    user_elf: Arc<Vec<u8>>,
+    raw_html: String,
+    quiet_serial: bool,
+) -> (Duration, String) {
     let kvm = Kvm::new().unwrap();
     let vm = kvm.create_vm().unwrap();
 
@@ -86,11 +92,13 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, 
             VcpuExit::IoOut(addr, data) => {
                 match addr {
                     0x3f8 => {
-                        // Porta Serial COM1: faz flush apenas ao encontrar '\n' para reduzir syscalls no Host
-                        let mut stdout = std::io::stdout();
-                        let _ = stdout.write_all(data);
-                        if data.contains(&b'\n') {
-                            let _ = stdout.flush();
+                        if !quiet_serial {
+                            // Porta Serial COM1: faz flush apenas ao encontrar '\n' para reduzir syscalls no Host
+                            let mut stdout = std::io::stdout();
+                            let _ = stdout.write_all(data);
+                            if data.contains(&b'\n') {
+                                let _ = stdout.flush();
+                            }
                         }
                     }
                     0x99 => {
@@ -120,9 +128,34 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, 
     (exec_time, result_json)
 }
 
+fn raise_nofile_limit() {
+    unsafe {
+        let mut rl = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl) == 0 {
+            let target = rl.rlim_max.min(65536);
+            if rl.rlim_cur < target {
+                rl.rlim_cur = target;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &rl);
+            }
+        }
+    }
+}
+
 fn main() {
+    raise_nofile_limit();
+
+    let num_instances: usize = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(500);
+    let quiet_serial = num_instances > 1;
+
     println!("\n========================================================");
-    println!("TaoWorker: Exemplo Prático - Isolamento de Web Scraping");
+    println!("TaoOS + TaoWorker: Benchmark de {} MicroVM(s) Simultânea(s)", num_instances);
+    println!("(Boot 64-bit + VirtIO-Net Ping + ELF64 + pthreads)");
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
@@ -140,30 +173,60 @@ fn main() {
             .expect("Compile o programa User-Space antes (user_threads/build.sh, user_js/build.sh, etc.)"),
     );
 
-    let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs
-    let mut handles = vec![];
+    let bench_start = Instant::now();
+    let mut handles = Vec::with_capacity(num_instances);
 
     for i in 0..num_instances {
         let code_clone = Arc::clone(&code);
         let elf_clone = Arc::clone(&user_elf);
-        
-        // Simulando um texto sujo que o Host baixou da internet
         let raw_html = format!(
-            "<html><body><h1>Edital {}</h1><p>Várias coisas confusas aqui...</p>\
-             <div>CNPJ: 12.345.678/0001-{:02} - Pagamento Aprovado</div>\
-             Mais lixo de HTML...</body></html>",
-            i, i * 50000
+            "<html><body><h1>Edital {}</h1><div>CNPJ: 12.345.678/0001-{:02}</div></body></html>",
+            i,
+            i % 100
         );
-        
+
         let handle = thread::spawn(move || {
-            spawn_microvm(i, code_clone, elf_clone, raw_html)
+            spawn_microvm(i, code_clone, elf_clone, raw_html, quiet_serial)
         });
         handles.push(handle);
     }
 
+    let mut total_vm_us: u128 = 0;
+    let mut min_us: u128 = u128::MAX;
+    let mut max_us: u128 = 0;
+    let mut completed: usize = 0;
+
     for (i, handle) in handles.into_iter().enumerate() {
-        let (duration, json_result) = handle.join().unwrap();
-        println!("[VM {}] Latência do Parse: {} µs", i, duration.as_micros());
-        println!("[VM {}] JSON Retornado: {}\n", i, json_result);
+        let (duration, _json_result) = handle.join().unwrap();
+        let us = duration.as_micros();
+        total_vm_us += us;
+        if us < min_us {
+            min_us = us;
+        }
+        if us > max_us {
+            max_us = us;
+        }
+        completed += 1;
+
+        if !quiet_serial {
+            println!("[VM {}] Latência total: {} µs", i, us);
+        }
     }
+
+    let wall_ms = bench_start.elapsed().as_secs_f64() * 1000.0;
+    let avg_us = if completed > 0 { total_vm_us / completed as u128 } else { 0 };
+    let vms_per_sec = if wall_ms > 0.0 {
+        (completed as f64) / (wall_ms / 1000.0)
+    } else {
+        0.0
+    };
+
+    println!("\n>>> BENCHMARK CONCLUÍDO <<<");
+    println!("MicroVMs KVM executadas      : {} / {}", completed, num_instances);
+    println!("Tempo TOTAL Real (Wall-clock): {:.2} ms", wall_ms);
+    println!("Throughput                   : {:.0} VMs/segundo", vms_per_sec);
+    println!("Latência Melhor Caso         : {} µs", min_us);
+    println!("Latência Média por VM        : {} µs", avg_us);
+    println!("Latência Pior Caso           : {} µs", max_us);
+    println!("========================================================\n");
 }
