@@ -308,6 +308,24 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
         }
         // 89: Linux sys_readlink(path, buf, bufsiz)
         89 => (-2i64) as u64, // -ENOENT
+        // 96: Linux sys_gettimeofday(tv, tz)
+        96 => {
+            if arg1 != 0 {
+                let lo: u32;
+                let hi: u32;
+                unsafe {
+                    asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack));
+                }
+                let tsc = ((hi as u64) << 32) | (lo as u64);
+                let us_total = tsc / 3000;
+                let tv = arg1 as *mut i64;
+                unsafe {
+                    *tv = (us_total / 1_000_000) as i64;
+                    *tv.add(1) = (us_total % 1_000_000) as i64;
+                }
+            }
+            0
+        }
         // 158: Linux sys_arch_prctl(code, addr) -> TLS (FS_BASE / GS_BASE)
         158 => {
             const ARCH_SET_GS: u64 = 0x1001;

@@ -32,6 +32,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - Stack inicial Linux (`argc`, `argv`, `envp`, `auxv` com `AT_RANDOM` e `AT_PAGESZ`).
    - `arch_prctl` (`MSR_FS_BASE` para TLS), `mmap` anônimo, `writev`, `uname`, `getrandom` (`rdtsc`) e `exit_group`.
 
+7. **[Etapa 7 — Benchmark Real: Engine JavaScript QuickJS (2,1 MB)](etapa-07-quickjs-benchmark.md)**
+   - Execução da engine ES2023 completa em Ring 3 (`clock_gettime`, `gettimeofday`, `munmap`, `futex`).
+   - Criação e serialização JSON de 2.000 objetos em **2,632 ms** (`13,471 ms` end-to-end com boot e logs).
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)
