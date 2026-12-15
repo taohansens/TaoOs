@@ -3,18 +3,22 @@ use kvm_ioctls::VcpuFd;
 
 pub unsafe fn setup_long_mode(vcpu: &VcpuFd, mem_ptr: *mut u8) {
     // 1. Configurar Page Tables (Ponto chave para Modo 64-bits)
-    // Vamos fazer um Identity Mapping simples de 2MB. 
-    // O endereço virtual 0x0 mapeará para o endereço físico 0x0.
-    
+    // Identity Mapping de 64MB usando 32 Huge Pages de 2MB cada.
+    // O endereço virtual 0x0..0x4000000 mapeia 1:1 para o físico 0x0..0x4000000.
+
     let pml4 = mem_ptr.add(0x1000) as *mut u64;
     let pdpt = mem_ptr.add(0x2000) as *mut u64;
     let pd   = mem_ptr.add(0x3000) as *mut u64;
 
     // Flags: 0x3 (Present | Read/Write)
-    // 0x80 (Huge Page 2MB - Bit 7)
-    *pml4 = 0x2003; // PML4 aponta para o PDPT
-    *pdpt = 0x3003; // PDPT aponta para o PD
-    *pd   = 0x0083; // PD mapeia um bloco único de 2MB a partir de 0x0
+    // 0x80 (Huge Page 2MB - Bit 7) -> 0x83
+    *pml4 = 0x2003; // PML4[0] aponta para o PDPT
+    *pdpt = 0x3003; // PDPT[0] aponta para o PD
+
+    for i in 0..32 {
+        let phys_addr = (i as u64) * 0x200000;
+        *pd.add(i) = phys_addr | 0x83;
+    }
 
     // 2. Configurar a GDT (Global Descriptor Table)
     let gdt = mem_ptr.add(0x4000) as *mut u64;

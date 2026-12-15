@@ -1,15 +1,16 @@
 use kvm_bindings::kvm_userspace_memory_region;
 use kvm_ioctls::{Kvm, VcpuExit};
+use std::io::Write;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 mod setup64;
 
-fn spawn_microvm(worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
+fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
     let kvm = Kvm::new().unwrap();
     let vm = kvm.create_vm().unwrap();
-    let mem_size = 0x200000; // 2MB
+    let mem_size = 0x4000000; // 64MB (mapeados via 32 Huge Pages de 2MB em setup64.rs)
 
     let load_addr: *mut u8 = unsafe {
         libc::mmap(
@@ -45,17 +46,33 @@ fn spawn_microvm(worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Dur
 
     loop {
         match vcpu.run().unwrap() {
-            VcpuExit::IoOut(addr, _) => {
-                if addr == 0x99 { 
-                    exec_time = start_time.elapsed();
-                    unsafe {
-                        let c_str = std::ffi::CStr::from_ptr(load_addr.add(0x180000) as *const i8);
-                        result_json = c_str.to_str().unwrap().to_string();
+            VcpuExit::IoOut(addr, data) => {
+                match addr {
+                    0x3f8 => {
+                        // Porta Serial COM1: o Guest escreve logs/debug byte a byte aqui
+                        let mut stdout = std::io::stdout();
+                        let _ = stdout.write_all(data);
+                        let _ = stdout.flush();
                     }
+                    0x99 => {
+                        exec_time = start_time.elapsed();
+                        unsafe {
+                            let c_str = std::ffi::CStr::from_ptr(load_addr.add(0x180000) as *const i8);
+                            result_json = c_str.to_str().unwrap().to_string();
+                        }
+                    }
+                    _ => {}
                 }
             }
-            VcpuExit::Hlt => break, 
-            _ => break,
+            VcpuExit::Hlt => break,
+            VcpuExit::Shutdown => {
+                eprintln!("[Host] ERRO: VcpuExit::Shutdown (Triple Fault no Guest!)");
+                break;
+            }
+            other => {
+                eprintln!("[Host] VMExit inesperado: {:?}", other);
+                break;
+            }
         }
     }
 
@@ -70,7 +87,7 @@ fn main() {
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
     
-    let num_instances = 3; // Reduzi para 3 pra focarmos no Output visual
+    let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs
     let mut handles = vec![];
 
     for i in 0..num_instances {
