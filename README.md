@@ -46,20 +46,20 @@ Instead of booting through 16-bit Real Mode and a traditional bootloader, the ho
 - **Minimal GDT (`0x4000`)**: Sets up Null, 64-bit Code (`L=1`), and Data descriptors.
 - **Special Registers**: Enables PAE (`CR4 = 0x20`), Long Mode (`EFER = 0x500`), and Paging + Protection (`CR0 = 0x80000001`), then points `RIP` to `0x10000` and `RSP` to `0x200000`.
 
-### 2. Guest Physical Memory Map (2 MB Total)
+### 2. Guest Physical Memory Map (64 MB Total)
 
 ```text
-0x000000 ┌────────────────────────────────────┐
-         │ Page Tables (PML4, PDPT, PD) & GDT │  0x1000 - 0x4000
-0x010000 ├────────────────────────────────────┤
-         │ Guest Flat Binary (.text.boot)     │  Entrypoint (_start)
-0x100000 ├────────────────────────────────────┤
-         │ Input Payload Buffer (Host -> VM)  │  Raw task / dirty HTML
-0x180000 ├────────────────────────────────────┤
-         │ Output Result Buffer (VM -> Host)  │  Structured JSON result
-0x1A0000 ├────────────────────────────────────┤
-         │ Bump Allocator Heap (~384 KB)      │  0x1A0000 - 0x1FFFF0
-0x200000 └────────────────────────────────────┘  Stack Pointer (RSP, grows down)
+0x0000000 ┌────────────────────────────────────┐
+          │ Page Tables (PML4, PDPT, PD) & GDT │  0x1000 - 0x4000
+0x0010000 ├────────────────────────────────────┤
+          │ Guest Flat Binary (.text.boot)     │  Entrypoint (_start)
+0x0100000 ├────────────────────────────────────┤
+          │ Input Payload Buffer (Host -> VM)  │  Raw task / dirty HTML
+0x0180000 ├────────────────────────────────────┤
+          │ Output Result Buffer (VM -> Host)  │  Structured JSON result
+0x0200000 ├────────────────────────────────────┤  Kernel Stack Pointer (RSP, grows down)
+          │ Kernel Heap & ELF User Space       │  0x0200000 - 0x4000000 (62 MB)
+0x4000000 └────────────────────────────────────┘  Mapped via 32 × 2 MB Huge Pages
 ```
 
 ### 3. Deterministic Entrypoint (`TaoWorker/guest_rust/linker.ld`)
@@ -144,23 +144,17 @@ TaoOs/
 
 ---
 
-## Roadmap & Help Wanted
+## Roadmap
 
-TaoOS is in its early experimental stage, and **contributions from the open-source community are very welcome!** Here are the main areas we want to evolve next:
+TaoOS is being built step-by-step from scratch as an experimental bare-metal OS & KVM VMM project. The goal is to evolve from a minimal 64-bit unikernel into a standalone OS capable of running external ELF64 binaries and real-world runtimes (such as Node.js / HTTP APIs) natively without a Linux kernel inside the guest:
 
-- [ ] **VirtIO-Net Support**: Implement a minimal VirtIO network ring buffer (`virtio-net`) in the host and guest so microVMs can fetch URLs or communicate over the network directly without host proxying.
-- [ ] **VirtIO-Blk & VirtIO-Vsock**: Add block-device and socket streaming support for larger payloads, stateful workloads, and bidirectional host–guest streams.
-- [ ] **Advanced Memory Allocator**: Replace or complement the ephemeral `BumpAllocator` with a linked-list or slab allocator (e.g., `linked_list_allocator`) for longer-lived unikernel workloads that need real `dealloc`.
-- [ ] **Security Hardening & Watchdog**:
-  - Host-side `vCPU` execution timeout / watchdog thread to kill hung or infinite-looping guests (e.g., untrusted code sandboxing).
-  - `seccomp` / `landlock` filtering on the host VMM process.
-  - Configurable guest memory limits and guard pages.
-- [ ] **Multi-Architecture Support (`aarch64`)**: Add ARM64 KVM setup alongside `x86_64` for ARM servers and Apple Silicon Linux VMs.
-
-### How to Contribute
-1. Fork the repository and create a feature branch (`git checkout -b feat/virtio-net`).
-2. Keep changes focused and test against `/dev/kvm` before opening a Pull Request.
-3. Open an **Issue** if you'd like to discuss architecture, VirtIO ring design, or claim one of the roadmap items above!
+- [x] **Milestone 1–5 — Minimal 64-bit Unikernel & Benchmark**: Direct Long Mode boot, `no_std` Rust guest, zero-copy shared memory I/O (`out 0x99`), and 50 concurrent microVMs in `90.62 ms`.
+- [x] **Step 1 — 64 MB Memory & COM1 Serial Console**: Expanded identity paging to 32 × 2 MB Huge Pages (`64 MB`), added `CPUID` setup on `vCPU`, and implemented `COM1` (`0x3f8`) serial output in the host.
+- [ ] **Step 2 — Guest Serial Driver & Real Heap Allocator**: `serial_println!` over `COM1` and `linked_list_allocator` supporting real `dealloc`.
+- [ ] **Step 3 — 64-bit IDT & Exception Handling**: Catch `#DE`, `#UD`, `#DF`, `#GP`, and `#PF` (with `CR2`) cleanly over serial instead of triple-faulting.
+- [ ] **Step 4 — Ring 3 User-Space & `syscall`/`sysretq`**: Configure `STAR`/`LSTAR`/`SFMASK` MSRs and TSS so user programs run isolated in Ring 3.
+- [ ] **Step 5 — ELF64 Loader & Linux Syscall Compatibility**: Load and execute external static ELF64 binaries inside TaoOS (`brk`, `mmap`, `write`, `exit`, `openat`, `futex`, `epoll`).
+- [ ] **Step 6 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run full runtimes like Node.js natively.
 
 ---
 
