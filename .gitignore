@@ -1,0 +1,12 @@
+# Rust build artifacts
+**/target/
+**/*.rs.bk
+
+# Extracted flat guest binaries
+*.bin
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

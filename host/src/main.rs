@@ -1,0 +1,98 @@
+use kvm_bindings::kvm_userspace_memory_region;
+use kvm_ioctls::{Kvm, VcpuExit};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+mod setup64;
+
+fn spawn_microvm(worker_id: usize, code: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
+    let kvm = Kvm::new().unwrap();
+    let vm = kvm.create_vm().unwrap();
+    let mem_size = 0x200000; // 2MB
+
+    let load_addr: *mut u8 = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(), mem_size,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_ANONYMOUS | libc::MAP_SHARED | libc::MAP_NORESERVE,
+            -1, 0,
+        ) as *mut u8
+    };
+
+    unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), load_addr.add(0x10000), code.len()); }
+    
+    // Injetando o texto HTML simulado gigantesco na RAM!
+    let mut payload = raw_html.into_bytes();
+    payload.push(0); 
+    unsafe { std::ptr::copy_nonoverlapping(payload.as_ptr(), load_addr.add(0x100000), payload.len()); }
+
+    let mem_region = kvm_userspace_memory_region {
+        slot: 0, guest_phys_addr: 0x0, memory_size: mem_size as u64, userspace_addr: load_addr as u64, flags: 0,
+    };
+    unsafe { vm.set_user_memory_region(mem_region).unwrap(); }
+
+    let vcpu = vm.create_vcpu(0).unwrap();
+    unsafe { setup64::setup_long_mode(&vcpu, load_addr); }
+
+    let mut regs = vcpu.get_regs().unwrap();
+    regs.rip = 0x10000; regs.rsp = 0x200000; regs.rflags = 0x2; 
+    vcpu.set_regs(&regs).unwrap();
+
+    let mut exec_time = Duration::ZERO;
+    let mut result_json = String::new();
+    let start_time = Instant::now(); 
+
+    loop {
+        match vcpu.run().unwrap() {
+            VcpuExit::IoOut(addr, _) => {
+                if addr == 0x99 { 
+                    exec_time = start_time.elapsed();
+                    unsafe {
+                        let c_str = std::ffi::CStr::from_ptr(load_addr.add(0x180000) as *const i8);
+                        result_json = c_str.to_str().unwrap().to_string();
+                    }
+                }
+            }
+            VcpuExit::Hlt => break, 
+            _ => break,
+        }
+    }
+
+    unsafe { libc::munmap(load_addr as *mut libc::c_void, mem_size); }
+    (exec_time, result_json)
+}
+
+fn main() {
+    println!("\n========================================================");
+    println!("TaoWorker: Exemplo Prático - Isolamento de Web Scraping");
+    println!("========================================================\n");
+
+    let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
+    
+    let num_instances = 3; // Reduzi para 3 pra focarmos no Output visual
+    let mut handles = vec![];
+
+    for i in 0..num_instances {
+        let code_clone = Arc::clone(&code);
+        
+        // Simulando um texto sujo que o Host baixou da internet
+        let raw_html = format!(
+            "<html><body><h1>Edital {}</h1><p>Várias coisas confusas aqui...</p>\
+             <div>CNPJ: 12.345.678/0001-{:02} - Pagamento Aprovado</div>\
+             Mais lixo de HTML...</body></html>",
+            i, i * 50000
+        );
+        
+        let handle = thread::spawn(move || {
+            spawn_microvm(i, code_clone, raw_html)
+        });
+        handles.push(handle);
+    }
+
+    for (i, handle) in handles.into_iter().enumerate() {
+        let (duration, json_result) = handle.join().unwrap();
+        println!("[VM {}] Latência do Parse: {} µs", i, duration.as_micros());
+        println!("[VM {}] JSON Retornado: {}\n", i, json_result);
+    }
+}
