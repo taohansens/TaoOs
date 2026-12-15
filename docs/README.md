@@ -36,6 +36,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - Execução da engine ES2023 completa em Ring 3 (`clock_gettime`, `gettimeofday`, `munmap`, `futex`).
    - Criação e serialização JSON de 2.000 objetos em **2,632 ms** (`13,471 ms` end-to-end com boot e logs).
 
+8. **[Etapa 8 — Multithreading Preemptivo Real (`pthreads`)](etapa-08-multithreading-preemptivo.md)**
+   - `KVM_CREATE_IRQCHIP` + `PIT2`, remapeamento do PIC 8259 e Timer 500 Hz (`IRQ0 -> 0x20`).
+   - Escalonador Round-Robin com troca de `IA32_FS_BASE`, `clone`, `futex` e validação real com `pthread_create`/`pthread_mutex_lock`/`pthread_join`.
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)

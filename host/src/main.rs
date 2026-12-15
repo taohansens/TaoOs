@@ -10,6 +10,12 @@ mod setup64;
 fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, raw_html: String) -> (Duration, String) {
     let kvm = Kvm::new().unwrap();
     let vm = kvm.create_vm().unwrap();
+
+    // Cria controlador de interrupções (PIC/IOAPIC/LAPIC) e Timer PIT (IRQ0) no kernel KVM
+    // Necessário para escalonamento preemptivo real (Time-Slicing entre threads)
+    vm.create_irq_chip().unwrap();
+    vm.create_pit2(kvm_bindings::kvm_pit_config::default()).unwrap();
+
     let mem_size = 0x4000000; // 64MB (mapeados via 32 Huge Pages de 2MB em setup64.rs)
 
     let load_addr: *mut u8 = unsafe {
@@ -75,6 +81,7 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, 
                             let c_str = std::ffi::CStr::from_ptr(load_addr.add(0x180000) as *const i8);
                             result_json = c_str.to_str().unwrap().to_string();
                         }
+                        break;
                     }
                     _ => {}
                 }
@@ -101,7 +108,9 @@ fn main() {
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
-    let elf_path = if std::path::Path::new("../user_js/user_js.elf").exists() {
+    let elf_path = if std::path::Path::new("../user_threads/user_threads.elf").exists() {
+        "../user_threads/user_threads.elf"
+    } else if std::path::Path::new("../user_js/user_js.elf").exists() {
         "../user_js/user_js.elf"
     } else if std::path::Path::new("../user_c/user_c.elf").exists() {
         "../user_c/user_c.elf"
@@ -110,7 +119,7 @@ fn main() {
     };
     let user_elf = Arc::new(
         std::fs::read(elf_path)
-            .expect("Compile o programa User-Space antes (user_js/build.sh, user_c/build.sh ou user_app/build.sh)"),
+            .expect("Compile o programa User-Space antes (user_threads/build.sh, user_js/build.sh, etc.)"),
     );
 
     let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs

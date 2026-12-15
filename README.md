@@ -155,7 +155,9 @@ TaoOS is being built step-by-step from scratch as an experimental bare-metal OS 
 - [x] **Step 4 — Ring 3 User-Space & `syscall`/`sysretq`**: Configured `STAR`/`LSTAR`/`SFMASK` MSRs, GDT Ring 3 selectors, and TSS so user programs run isolated in Ring 3. ([docs](docs/etapa-04-ring3-e-syscalls.md))
 - [x] **Step 5 — ELF64 Loader & `sys_brk`**: Loaded and executed external static ELF64 binaries inside TaoOS (`PT_LOAD`, `.bss` zeroing, `sys_brk`). ([docs](docs/etapa-05-elf64-loader.md))
 - [x] **Step 6 — Linux `libc` (`glibc`) Compatibility**: Running real static C binaries (`printf`, `malloc`/`free`, `exit(0)`) with `auxv`, SSE/XMM (`CR4.OSFXSR`), `arch_prctl` (`FS_BASE`), `mmap`, `fstat`, `uname`, `getrandom`, and `exit_group`. ([docs](docs/etapa-06-libc-e-syscalls-linux.md))
-- [ ] **Step 7 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run larger runtimes natively.
+- [x] **Step 7 — Real-World Benchmark (`QuickJS` ES2023)**: Running a 2.1 MB static JavaScript engine in Ring 3 (~2.4 ms JS execution). ([docs](docs/etapa-07-quickjs-benchmark.md))
+- [x] **Step 8 — Real Preemptive Multithreading**: `KVM_CREATE_IRQCHIP` + `PIT2` 500 Hz timer, Round-Robin scheduler with per-thread `FS_BASE`, `clone`, `futex`, and real C `pthread_create`/`pthread_mutex_lock`/`pthread_join`. ([docs](docs/etapa-08-multithreading-preemptivo.md))
+- [ ] **Step 9 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run larger runtimes natively.
 
 See [`docs/`](docs/README.md) for detailed technical notes on each step.
 

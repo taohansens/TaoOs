@@ -155,7 +155,9 @@ O TaoOS está sendo construído passo a passo do zero como um projeto experiment
 - [x] **Etapa 4 — User-Space em Ring 3 & `syscall`/`sysretq`**: MSRs (`STAR`/`LSTAR`/`SFMASK`), GDT com seletores Ring 3 e TSS configurados para rodar programas isolados em Ring 3. ([docs](docs/etapa-04-ring3-e-syscalls.md))
 - [x] **Etapa 5 — ELF64 Loader & `sys_brk`**: Carregamento e execução de binários ELF64 externos dentro do TaoOS (`PT_LOAD`, zeragem de `.bss`, `sys_brk`). ([docs](docs/etapa-05-elf64-loader.md))
 - [x] **Etapa 6 — Compatibilidade com `libc` (`glibc`)**: Execução de binários C estáticos reais (`printf`, `malloc`/`free`, `exit(0)`) com `auxv`, SSE/XMM (`CR4.OSFXSR`), `arch_prctl` (`FS_BASE`), `mmap`, `fstat`, `uname`, `getrandom` e `exit_group`. ([docs](docs/etapa-06-libc-e-syscalls-linux.md))
-- [ ] **Etapa 7 — VirtIO-Net & Pilha TCP/IP (`smoltcp`)**: Dar acesso direto de rede ao TaoOS para servir APIs HTTP e rodar runtimes completos nativamente.
+- [x] **Etapa 7 — Benchmark Real (`QuickJS` ES2023)**: Execução da engine JavaScript completa de 2,1 MB em Ring 3 (~2,4 ms de execução JS). ([docs](docs/etapa-07-quickjs-benchmark.md))
+- [x] **Etapa 8 — Multithreading Preemptivo Real**: `KVM_CREATE_IRQCHIP` + `PIT2` 500 Hz, escalonador Round-Robin com troca de `FS_BASE`, `clone`, `futex` e execução real de `pthread_create`/`pthread_mutex_lock`/`pthread_join`. ([docs](docs/etapa-08-multithreading-preemptivo.md))
+- [ ] **Etapa 9 — VirtIO-Net & Pilha TCP/IP (`smoltcp`)**: Dar acesso direto de rede ao TaoOS para servir APIs HTTP e rodar runtimes completos nativamente.
 
 Veja a pasta [`docs/`](docs/README.md) para as anotações técnicas detalhadas de cada etapa.
 

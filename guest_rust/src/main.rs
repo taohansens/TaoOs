@@ -8,7 +8,9 @@ mod serial;
 mod allocator;
 mod elf;
 mod idt;
+mod sched;
 mod syscall;
+mod timer;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -95,6 +97,11 @@ pub extern "C" fn _start() -> ! {
                 // necessário para a glibc (__libc_start_main) inicializar TLS e auxv
                 let user_rsp = setup_linux_user_stack(0x1800000, &loaded);
 
+                // Inicializa Escalonador Round-Robin (Thread 1) e Timer Preemptivo PIT (500 Hz)
+                sched::init(loaded.entry, user_rsp);
+                timer::init_pic_and_timer();
+
+                serial_println!("[TaoOS] Escalonador Preemptivo ativo (PIT 500 Hz, IRQ0 -> 0x20)");
                 serial_println!("[TaoOS] Saltando para Ring 3 (User-Space)...");
                 syscall::enter_ring3(loaded.entry, user_rsp);
             }

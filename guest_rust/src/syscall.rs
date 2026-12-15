@@ -1,3 +1,4 @@
+use crate::sched::{self, CpuContext};
 use core::arch::{asm, global_asm};
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -5,8 +6,6 @@ const IA32_EFER: u32 = 0xC000_0080;
 const IA32_STAR: u32 = 0xC000_0081;
 const IA32_LSTAR: u32 = 0xC000_0082;
 const IA32_FMASK: u32 = 0xC000_0084;
-const IA32_FS_BASE: u32 = 0xC000_0100;
-const IA32_GS_BASE: u32 = 0xC000_0101;
 
 static BRK_START: AtomicU64 = AtomicU64::new(0x2400000);
 static CURRENT_BRK: AtomicU64 = AtomicU64::new(0x2400000);
@@ -133,10 +132,21 @@ global_asm!(
         mov [rip + USER_RSP_SAVED], rsp
         lea rsp, [rip + KERNEL_SYSCALL_STACK + 16384]
 
-        // Salva registradores preservados pela Linux Syscall ABI + RCX/R11/RSP
-        // (Linux syscall preserva TODOS os registradores exceto RAX, RCX e R11!)
-        push qword ptr [rip + USER_RSP_SAVED]
+        // Monta o mesmo CpuContext (20 qwords = 160 bytes) usado pelo irq_stub_0!
+        push 0x1B                              // ss (User Data)
+        push qword ptr [rip + USER_RSP_SAVED]  // rsp
+        push r11                               // rflags
+        push 0x23                              // cs (User Code 64)
+        push rcx                               // rip
+
+        push rax
         push rcx
+        push rdi
+        push rsi
+        push rdx
+        push r8
+        push r9
+        push r10
         push r11
         push rbx
         push rbp
@@ -144,30 +154,13 @@ global_asm!(
         push r13
         push r14
         push r15
-        push rdi
-        push rsi
-        push rdx
-        push r8
-        push r9
-        push r10
 
-        // Converte Linux Syscall ABI -> System V C ABI:
-        // Syscall: rax=num, rdi=arg1, rsi=arg2, rdx=arg3
-        // C ABI:   rdi=num, rsi=arg1, rdx=arg2, rcx=arg3
-        mov rcx, rdx
-        mov rdx, rsi
-        mov rsi, rdi
-        mov rdi, rax
+        mov rdi, rsp        // 1º argumento: *mut CpuContext
+        mov rbx, rsp        // rbx é callee-saved (preservado pela ABI C)
+        and rsp, -16
+        call tao_syscall_dispatch
+        mov rsp, rbx
 
-        call tao_syscall_handler
-
-        // Restaura todos os registradores (RAX mantém o retorno da syscall!)
-        pop r10
-        pop r9
-        pop r8
-        pop rdx
-        pop rsi
-        pop rdi
         pop r15
         pop r14
         pop r13
@@ -175,88 +168,96 @@ global_asm!(
         pop rbp
         pop rbx
         pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdx
+        pop rsi
+        pop rdi
         pop rcx
-        pop rsp
-
-        sysretq
+        pop rax
+        iretq
     "#
 );
 
 #[no_mangle]
-pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64) -> u64 {
-    let ret = match num {
+pub extern "C" fn tao_syscall_dispatch(ctx: &mut CpuContext) {
+    let num = ctx.rax;
+    let arg1 = ctx.rdi;
+    let arg2 = ctx.rsi;
+    let arg3 = ctx.rdx;
+
+    match num {
         // 1: Linux sys_write(fd, buf, count)
         1 => {
             let fd = arg1;
             let buf = arg2 as *const u8;
             let count = arg3 as usize;
-            if fd == 1 || fd == 2 {
+            ctx.rax = if fd == 1 || fd == 2 {
                 let slice = unsafe { core::slice::from_raw_parts(buf, count) };
                 if let Ok(s) = core::str::from_utf8(slice) {
                     serial_print!("{}", s);
                 }
                 count as u64
             } else {
-                (-9i64) as u64 // -EBADF
-            }
+                (-9i64) as u64
+            };
         }
         // 5: Linux sys_fstat(fd, statbuf)
         5 => {
-            if arg1 == 1 || arg1 == 2 {
+            ctx.rax = if arg1 == 1 || arg1 == 2 {
                 let statbuf = arg2 as *mut u8;
                 unsafe {
                     core::ptr::write_bytes(statbuf, 0, 144);
-                    // st_mode (offset 24, u32) = S_IFCHR (0o020000 | 0o666)
                     *(statbuf.add(24) as *mut u32) = 0o020666;
-                    // st_blksize (offset 56, i64) = 4096
                     *(statbuf.add(56) as *mut i64) = 4096;
                 }
                 0
             } else {
-                (-9i64) as u64 // -EBADF
-            }
+                (-9i64) as u64
+            };
         }
-        // 9: Linux sys_mmap(addr, len, prot, flags, fd, offset) -> suporte a MAP_ANONYMOUS
+        // 9: Linux sys_mmap(addr, len, prot, flags, fd, offset) -> MAP_ANONYMOUS
         9 => {
             let len_aligned = (arg2 + 0xFFF) & !0xFFF;
             if len_aligned == 0 {
-                return (-22i64) as u64; // -EINVAL
+                ctx.rax = (-22i64) as u64;
+                return;
             }
             let addr = MMAP_NEXT.fetch_add(len_aligned, Ordering::Relaxed);
             if addr + len_aligned > MMAP_MAX {
-                return (-12i64) as u64; // -ENOMEM
+                ctx.rax = (-12i64) as u64;
+                return;
             }
             unsafe {
                 core::ptr::write_bytes(addr as *mut u8, 0, len_aligned as usize);
             }
-            addr
+            ctx.rax = addr;
         }
-        // 10: Linux sys_mprotect(addr, len, prot)
-        10 => 0,
-        // 11: Linux sys_munmap(addr, len)
-        11 => 0,
+        // 10: sys_mprotect | 11: sys_munmap | 13/14: rt_sig* | 28: sys_madvise
+        10 | 11 | 13 | 14 | 28 => {
+            ctx.rax = 0;
+        }
         // 12: Linux sys_brk(addr)
         12 => {
             let cur = CURRENT_BRK.load(Ordering::Relaxed);
             let min = BRK_START.load(Ordering::Relaxed);
-            if arg1 == 0 {
+            ctx.rax = if arg1 == 0 {
                 cur
             } else if arg1 >= min && arg1 <= BRK_MAX {
                 CURRENT_BRK.store(arg1, Ordering::Relaxed);
                 arg1
             } else {
                 cur
-            }
+            };
         }
-        // 13 / 14: rt_sigaction / rt_sigprocmask (stub para single-thread)
-        13 | 14 => 0,
-        // 16: Linux sys_ioctl(fd, request, arg) -> 0 para TCGETS (0x5401) ativa line-buffering no printf
+        // 16: Linux sys_ioctl(fd, request, arg)
         16 => {
-            if (arg1 == 1 || arg1 == 2) && arg2 == 0x5401 {
+            ctx.rax = if (arg1 == 1 || arg1 == 2) && arg2 == 0x5401 {
                 0
             } else {
-                (-25i64) as u64 // -ENOTTY
-            }
+                (-25i64) as u64
+            };
         }
         // 20: Linux sys_writev(fd, iov, iovcnt)
         20 => {
@@ -264,7 +265,8 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
             let iov_ptr = arg2 as *const IoVec;
             let iovcnt = arg3 as usize;
             if fd != 1 && fd != 2 {
-                return (-9i64) as u64; // -EBADF
+                ctx.rax = (-9i64) as u64;
+                return;
             }
             let mut total: usize = 0;
             for i in 0..iovcnt {
@@ -277,23 +279,36 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
                     total += iov.iov_len;
                 }
             }
-            total as u64
+            ctx.rax = total as u64;
         }
-        // 39: Linux sys_getpid
-        39 => 1,
-        // 60: sys_exit(status) | 231: sys_exit_group(status)
-        60 | 231 => {
-            serial_println!("[TaoOS] Processo Ring 3 finalizou via exit({})", arg1);
+        // 24: Linux sys_sched_yield()
+        24 => {
+            sched::sys_sched_yield(ctx);
+        }
+        // 39: sys_getpid | 186: sys_gettid
+        39 => ctx.rax = 1,
+        186 => ctx.rax = sched::current_tid(),
+        // 56: Linux sys_clone(flags, child_stack, parent_tid, child_tid, tls)
+        56 => {
+            ctx.rax = sched::sys_clone(ctx);
+        }
+        // 60: sys_exit(status) -> encerra apenas a thread atual (ou a VM se for a última)
+        60 => {
+            if sched::sys_exit_thread(ctx) {
+                serial_println!("[TaoOS] Processo Ring 3 finalizou via exit({})", arg1);
+                unsafe {
+                    asm!("out dx, al", in("dx") 0x99u16, in("al") 1u8, options(nomem, nostack, preserves_flags));
+                    asm!("hlt");
+                }
+            }
+        }
+        // 231: sys_exit_group(status) -> encerra o processo inteiro
+        231 => {
+            serial_println!("[TaoOS] Processo Ring 3 finalizou via exit_group({})", arg1);
             unsafe {
-                asm!(
-                    "out dx, al",
-                    in("dx") 0x99u16,
-                    in("al") 1u8,
-                    options(nomem, nostack, preserves_flags)
-                );
+                asm!("out dx, al", in("dx") 0x99u16, in("al") 1u8, options(nomem, nostack, preserves_flags));
                 asm!("hlt");
             }
-            0
         }
         // 63: Linux sys_uname(buf)
         63 => {
@@ -304,82 +319,67 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
             copy_cstr(&mut uts.release, b"6.8.0-taoos");
             copy_cstr(&mut uts.version, b"#1 TaoOS Bare-Metal");
             copy_cstr(&mut uts.machine, b"x86_64");
-            0
+            ctx.rax = 0;
         }
-        // 89: Linux sys_readlink(path, buf, bufsiz)
-        89 => (-2i64) as u64, // -ENOENT
-        // 96: Linux sys_gettimeofday(tv, tz)
+        // 89: sys_readlink | 267: sys_readlinkat
+        89 | 267 => ctx.rax = (-2i64) as u64,
+        // 96: sys_gettimeofday
         96 => {
             if arg1 != 0 {
                 let lo: u32;
                 let hi: u32;
-                unsafe {
-                    asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack));
-                }
-                let tsc = ((hi as u64) << 32) | (lo as u64);
-                let us_total = tsc / 3000;
+                unsafe { asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack)); }
+                let us_total = (((hi as u64) << 32) | (lo as u64)) / 3000;
                 let tv = arg1 as *mut i64;
                 unsafe {
                     *tv = (us_total / 1_000_000) as i64;
                     *tv.add(1) = (us_total % 1_000_000) as i64;
                 }
             }
-            0
+            ctx.rax = 0;
         }
-        // 158: Linux sys_arch_prctl(code, addr) -> TLS (FS_BASE / GS_BASE)
+        // 158: Linux sys_arch_prctl(code, addr)
         158 => {
-            const ARCH_SET_GS: u64 = 0x1001;
             const ARCH_SET_FS: u64 = 0x1002;
             const ARCH_GET_FS: u64 = 0x1003;
-            unsafe {
-                match arg1 {
-                    ARCH_SET_FS => {
-                        wrmsr(IA32_FS_BASE, arg2);
-                        0
-                    }
-                    ARCH_GET_FS => {
-                        *(arg2 as *mut u64) = rdmsr(IA32_FS_BASE);
-                        0
-                    }
-                    ARCH_SET_GS => {
-                        wrmsr(IA32_GS_BASE, arg2);
-                        0
-                    }
-                    _ => (-22i64) as u64, // -EINVAL
+            ctx.rax = match arg1 {
+                ARCH_SET_FS => {
+                    sched::set_current_fs_base(arg2);
+                    0
                 }
-            }
+                ARCH_GET_FS => {
+                    unsafe { *(arg2 as *mut u64) = sched::current_fs_base(); }
+                    0
+                }
+                _ => (-22i64) as u64,
+            };
         }
-        // 202: Linux sys_futex
-        202 => 0,
-        // 218: Linux sys_set_tid_address(tidptr)
-        218 => 1,
-        // 228: Linux sys_clock_gettime(clk_id, tp) -> usa TSC aproximado (~3 GHz)
+        // 202: Linux sys_futex(uaddr, op, val, ...)
+        202 => {
+            sched::sys_futex(ctx);
+        }
+        // 218: sys_set_tid_address
+        218 => ctx.rax = sched::current_tid(),
+        // 228: sys_clock_gettime
         228 => {
             if arg2 != 0 {
                 let lo: u32;
                 let hi: u32;
-                unsafe {
-                    asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack));
-                }
-                let tsc = ((hi as u64) << 32) | (lo as u64);
-                let ns_total = tsc / 3; // ~3 ciclos por ns
-                let sec = (ns_total / 1_000_000_000) as i64;
-                let nsec = (ns_total % 1_000_000_000) as i64;
+                unsafe { asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack)); }
+                let ns_total = (((hi as u64) << 32) | (lo as u64)) / 3;
                 let tp = arg2 as *mut i64;
                 unsafe {
-                    *tp = sec;
-                    *tp.add(1) = nsec;
+                    *tp = (ns_total / 1_000_000_000) as i64;
+                    *tp.add(1) = (ns_total % 1_000_000_000) as i64;
                 }
             }
-            0
+            ctx.rax = 0;
         }
-        // 267: Linux sys_readlinkat(dirfd, pathname, buf, bufsiz)
-        267 => (-2i64) as u64, // -ENOENT
-        // 273: Linux sys_set_robust_list(head, len)
-        273 => 0,
-        // 302: Linux sys_prlimit64(pid, resource, new_rlim, old_rlim)
-        302 => (-38i64) as u64, // -ENOSYS
-        // 318: Linux sys_getrandom(buf, buflen, flags)
+        // 273: sys_set_robust_list
+        273 => ctx.rax = 0,
+        // 302: sys_prlimit64 | 334: sys_rseq | 435: sys_clone3 (glibc faz fallback para clone 56)
+        302 | 334 | 435 => ctx.rax = (-38i64) as u64,
+        // 318: sys_getrandom
         318 => {
             let buf = arg1 as *mut u8;
             let len = arg2 as usize;
@@ -396,16 +396,13 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
                 seed ^= seed << 17;
                 unsafe { *buf.add(i) = (seed & 0xFF) as u8; }
             }
-            len as u64
+            ctx.rax = len as u64;
         }
-        // 334: Linux sys_rseq -> -ENOSYS (glibc faz fallback limpo)
-        334 => (-38i64) as u64,
         _ => {
             serial_println!("[TaoOS] Syscall nao implementada: {} (arg1=0x{:x})", num, arg1);
-            (-38i64) as u64 // -ENOSYS
+            ctx.rax = (-38i64) as u64;
         }
-    };
-    ret
+    }
 }
 
 pub fn init_gdt_and_syscall() {

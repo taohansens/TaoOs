@@ -61,6 +61,7 @@ extern "C" {
     fn isr_stub_8();
     fn isr_stub_13();
     fn isr_stub_14();
+    fn irq_stub_0();
 }
 
 global_asm!(
@@ -99,8 +100,57 @@ global_asm!(
     1:
         hlt
         jmp 1b
+
+    .global irq_stub_0
+    irq_stub_0:
+        push rax
+        push rcx
+        push rdi
+        push rsi
+        push rdx
+        push r8
+        push r9
+        push r10
+        push r11
+        push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+
+        mov rdi, rsp        // ponteiro para CpuContext
+        mov rbx, rsp        // rbx é callee-saved (preservado em C)
+        and rsp, -16
+        call tao_irq0_handler
+        mov rsp, rbx
+
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdx
+        pop rsi
+        pop rdi
+        pop rcx
+        pop rax
+        iretq
     "#
 );
+
+#[no_mangle]
+pub extern "C" fn tao_irq0_handler(ctx: &mut crate::sched::CpuContext) {
+    unsafe {
+        crate::timer::send_eoi();
+    }
+    crate::sched::on_timer_tick(ctx);
+}
 
 #[no_mangle]
 pub extern "C" fn tao_exception_handler(frame: &ExceptionFrame) {
@@ -148,6 +198,7 @@ pub fn init_idt() {
         (*idt_ptr.add(8)).set_handler(isr_stub_8 as *const () as u64);
         (*idt_ptr.add(13)).set_handler(isr_stub_13 as *const () as u64);
         (*idt_ptr.add(14)).set_handler(isr_stub_14 as *const () as u64);
+        (*idt_ptr.add(32)).set_handler(irq_stub_0 as *const () as u64); // Vetor 0x20 = PIT Timer IRQ0
 
         let idtr = IdtDescriptor {
             limit: (core::mem::size_of::<[IdtEntry; 256]>() - 1) as u16,
