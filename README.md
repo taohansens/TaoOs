@@ -149,12 +149,14 @@ TaoOs/
 TaoOS is being built step-by-step from scratch as an experimental bare-metal OS & KVM VMM project. The goal is to evolve from a minimal 64-bit unikernel into a standalone OS capable of running external ELF64 binaries and real-world runtimes (such as Node.js / HTTP APIs) natively without a Linux kernel inside the guest:
 
 - [x] **Milestone 1–5 — Minimal 64-bit Unikernel & Benchmark**: Direct Long Mode boot, `no_std` Rust guest, zero-copy shared memory I/O (`out 0x99`), and 50 concurrent microVMs in `90.62 ms`.
-- [x] **Step 1 — 64 MB Memory & COM1 Serial Console**: Expanded identity paging to 32 × 2 MB Huge Pages (`64 MB`), added `CPUID` setup on `vCPU`, and implemented `COM1` (`0x3f8`) serial output in the host.
-- [ ] **Step 2 — Guest Serial Driver & Real Heap Allocator**: `serial_println!` over `COM1` and `linked_list_allocator` supporting real `dealloc`.
-- [ ] **Step 3 — 64-bit IDT & Exception Handling**: Catch `#DE`, `#UD`, `#DF`, `#GP`, and `#PF` (with `CR2`) cleanly over serial instead of triple-faulting.
-- [ ] **Step 4 — Ring 3 User-Space & `syscall`/`sysretq`**: Configure `STAR`/`LSTAR`/`SFMASK` MSRs and TSS so user programs run isolated in Ring 3.
+- [x] **Step 1 — 64 MB Memory & COM1 Serial Console**: Expanded identity paging to 32 × 2 MB Huge Pages (`64 MB`), added `CPUID` setup on `vCPU`, and implemented `COM1` (`0x3f8`) serial output in the host. ([docs](docs/etapa-01-kvm-64bits-e-com1.md))
+- [x] **Step 2 — Guest Serial Driver & Real Heap Allocator**: `serial_println!` over `COM1` and `linked_list_allocator` (16 MB heap) supporting real `dealloc`. ([docs](docs/etapa-02-serial-e-alocador.md))
+- [x] **Step 3 — 64-bit IDT & Exception Handling**: Catch `#DE`, `#UD`, `#DF`, `#GP`, and `#PF` (with `CR2`) cleanly over serial instead of triple-faulting. ([docs](docs/etapa-03-idt-e-excecoes.md))
+- [x] **Step 4 — Ring 3 User-Space & `syscall`/`sysretq`**: Configured `STAR`/`LSTAR`/`SFMASK` MSRs, GDT Ring 3 selectors, and TSS so user programs run isolated in Ring 3. ([docs](docs/etapa-04-ring3-e-syscalls.md))
 - [ ] **Step 5 — ELF64 Loader & Linux Syscall Compatibility**: Load and execute external static ELF64 binaries inside TaoOS (`brk`, `mmap`, `write`, `exit`, `openat`, `futex`, `epoll`).
 - [ ] **Step 6 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run full runtimes like Node.js natively.
+
+See [`docs/`](docs/README.md) for detailed technical notes on each step.
 
 ---
 

@@ -1,0 +1,46 @@
+# TaoOS — Diário Técnico de Construção de um Sistema Operacional do Zero
+
+Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído do zero em **Rust bare-metal (`#![no_std]`)** sobre virtualização **KVM (`x86_64`)** — desde a inicialização da CPU em 64-bits até a execução de programas em **Ring 3 (User-Space)** com `syscall`/`sysretq`.
+
+## Índice das Etapas
+
+1. **[Etapa 1 — KVM Host, Long Mode 64-bits (64 MB) e Console Serial COM1](etapa-01-kvm-64bits-e-com1.md)**
+   - Como o Linux `/dev/kvm` cria uma VM e uma `vCPU`.
+   - Injeção de `CPUID`, GDT inicial e Paginação em 4 níveis (`PML4` → `PDPT` → `PD` com Huge Pages de 2 MB).
+   - Como funciona a porta I/O `0x3f8` (`COM1`) via `VMExit`.
+
+2. **[Etapa 2 — Driver Serial no Guest e Alocador de Memória Real](etapa-02-serial-e-alocador.md)**
+   - Implementação de `core::fmt::Write` sobre `out dx, al` para `serial_println!`.
+   - Diferença entre `BumpAllocator` (efêmero) e `linked_list_allocator` (16 MB de Heap com `dealloc` real).
+   - Impacto de `VMExit` por byte na latência do serial.
+
+3. **[Etapa 3 — IDT 64-bits e Captura de Exceções de CPU](etapa-03-idt-e-excecoes.md)**
+   - Por que erros sem IDT causam *Triple Fault* (`VcpuExit::Shutdown`).
+   - Estrutura de 16 bytes de uma `IdtEntry` e carregamento com `lidt`.
+   - Stubs em `global_asm!` sem depender de Rust Nightly e leitura de `CR2` em *Page Faults* (`#PF`).
+
+4. **[Etapa 4 — Ring 3 (User-Space), TSS e `syscall`/`sysretq`](etapa-04-ring3-e-syscalls.md)**
+   - Bit `User` (`0x04`) nas Page Tables e proteção de memória.
+   - Ordem obrigatória de `User Data` e `User Code` na GDT para o `sysretq` e papel do **TSS** (`rsp0`).
+   - Configuração das MSRs (`EFER.SCE`, `STAR`, `LSTAR`, `FMASK`), troca de stack no `syscall_entry` e salto via `iretq`.
+
+---
+
+## Mapa de Memória Atual (64 MB Totais)
+
+```text
+0x0000000 ┌────────────────────────────────────────┐
+          │ Page Tables (PML4, PDPT, PD) & GDT     │  0x1000 - 0x4000
+0x0010000 ├────────────────────────────────────────┤
+          │ Kernel TaoOS (.text.boot / _start)     │  Binário flat (guest.bin)
+0x0100000 ├────────────────────────────────────────┤
+          │ Buffer de Entrada (Host -> VM)         │  Payload / Tarefa
+0x0180000 ├────────────────────────────────────────┤
+          │ Buffer de Saída (VM -> Host)           │  Resultado estruturado
+0x0200000 ├────────────────────────────────────────┤  Kernel Stack (RSP/TSS.rsp0, cresce p/ baixo)
+0x0400000 ├────────────────────────────────────────┤
+          │ Kernel Heap (linked_list_allocator)    │  16 MB (0x0400000 - 0x1400000)
+0x1400000 ├────────────────────────────────────────┤
+          │ User-Space Stack & Futuro ELF64 Loader │  0x1400000 - 0x4000000 (44 MB)
+0x4000000 └────────────────────────────────────────┘
+```

@@ -149,12 +149,14 @@ TaoOs/
 O TaoOS está sendo construído passo a passo do zero como um projeto experimental de Sistema Operacional bare-metal e VMM em KVM. O objetivo é evoluir de um unikernel 64-bits mínimo até um SO próprio capaz de carregar binários ELF64 externos e runtimes reais (como Node.js e APIs HTTP) nativamente, sem kernel Linux dentro do guest:
 
 - [x] **Milestones 1–5 — Unikernel 64-bits Mínimo & Benchmark**: Boot direto em Long Mode, guest Rust `no_std`, I/O zero-copy (`out 0x99`) e 50 microVMs simultâneas em `90.62 ms`.
-- [x] **Etapa 1 — Memória de 64 MB & Console Serial COM1**: Paginação expandida para 32 × Huge Pages de 2 MB (`64 MB`), configuração de `CPUID` na `vCPU` e saída serial `COM1` (`0x3f8`) no Host.
-- [ ] **Etapa 2 — Driver Serial no Guest & Alocador Real**: `serial_println!` via `COM1` e `linked_list_allocator` com `dealloc` real.
-- [ ] **Etapa 3 — IDT 64-bits & Tratamento de Exceções**: Capturar `#DE`, `#UD`, `#DF`, `#GP` e `#PF` (com `CR2`) no serial em vez de causar Triple Fault.
-- [ ] **Etapa 4 — User-Space em Ring 3 & `syscall`/`sysretq`**: Configurar MSRs (`STAR`/`LSTAR`/`SFMASK`) e TSS para rodar programas isolados em Ring 3.
+- [x] **Etapa 1 — Memória de 64 MB & Console Serial COM1**: Paginação expandida para 32 × Huge Pages de 2 MB (`64 MB`), configuração de `CPUID` na `vCPU` e saída serial `COM1` (`0x3f8`) no Host. ([docs](docs/etapa-01-kvm-64bits-e-com1.md))
+- [x] **Etapa 2 — Driver Serial no Guest & Alocador Real**: `serial_println!` via `COM1` e `linked_list_allocator` (16 MB de Heap) com `dealloc` real. ([docs](docs/etapa-02-serial-e-alocador.md))
+- [x] **Etapa 3 — IDT 64-bits & Tratamento de Exceções**: Capturar `#DE`, `#UD`, `#DF`, `#GP` e `#PF` (com `CR2`) no serial em vez de causar Triple Fault. ([docs](docs/etapa-03-idt-e-excecoes.md))
+- [x] **Etapa 4 — User-Space em Ring 3 & `syscall`/`sysretq`**: MSRs (`STAR`/`LSTAR`/`SFMASK`), GDT com seletores Ring 3 e TSS configurados para rodar programas isolados em Ring 3. ([docs](docs/etapa-04-ring3-e-syscalls.md))
 - [ ] **Etapa 5 — ELF64 Loader & Compatibilidade de Syscalls**: Carregar e executar binários ELF64 estáticos dentro do TaoOS (`brk`, `mmap`, `write`, `exit`, `openat`, `futex`, `epoll`).
 - [ ] **Etapa 6 — VirtIO-Net & Pilha TCP/IP (`smoltcp`)**: Dar acesso direto de rede ao TaoOS para servir APIs HTTP e rodar runtimes completos como Node.js nativamente.
+
+Veja a pasta [`docs/`](docs/README.md) para as anotações técnicas detalhadas de cada etapa.
 
 ---
 
