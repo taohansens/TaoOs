@@ -233,6 +233,8 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
         }
         // 10: Linux sys_mprotect(addr, len, prot)
         10 => 0,
+        // 11: Linux sys_munmap(addr, len)
+        11 => 0,
         // 12: Linux sys_brk(addr)
         12 => {
             let cur = CURRENT_BRK.load(Ordering::Relaxed);
@@ -246,6 +248,8 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
                 cur
             }
         }
+        // 13 / 14: rt_sigaction / rt_sigprocmask (stub para single-thread)
+        13 | 14 => 0,
         // 16: Linux sys_ioctl(fd, request, arg) -> 0 para TCGETS (0x5401) ativa line-buffering no printf
         16 => {
             if (arg1 == 1 || arg1 == 2) && arg2 == 0x5401 {
@@ -275,6 +279,8 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
             }
             total as u64
         }
+        // 39: Linux sys_getpid
+        39 => 1,
         // 60: sys_exit(status) | 231: sys_exit_group(status)
         60 | 231 => {
             serial_println!("[TaoOS] Processo Ring 3 finalizou via exit({})", arg1);
@@ -325,8 +331,30 @@ pub extern "C" fn tao_syscall_handler(num: u64, arg1: u64, arg2: u64, arg3: u64)
                 }
             }
         }
+        // 202: Linux sys_futex
+        202 => 0,
         // 218: Linux sys_set_tid_address(tidptr)
         218 => 1,
+        // 228: Linux sys_clock_gettime(clk_id, tp) -> usa TSC aproximado (~3 GHz)
+        228 => {
+            if arg2 != 0 {
+                let lo: u32;
+                let hi: u32;
+                unsafe {
+                    asm!("rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack));
+                }
+                let tsc = ((hi as u64) << 32) | (lo as u64);
+                let ns_total = tsc / 3; // ~3 ciclos por ns
+                let sec = (ns_total / 1_000_000_000) as i64;
+                let nsec = (ns_total % 1_000_000_000) as i64;
+                let tp = arg2 as *mut i64;
+                unsafe {
+                    *tp = sec;
+                    *tp.add(1) = nsec;
+                }
+            }
+            0
+        }
         // 267: Linux sys_readlinkat(dirfd, pathname, buf, bufsiz)
         267 => (-2i64) as u64, // -ENOENT
         // 273: Linux sys_set_robust_list(head, len)

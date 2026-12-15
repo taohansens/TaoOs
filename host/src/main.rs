@@ -101,14 +101,16 @@ fn main() {
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
-    let elf_path = if std::path::Path::new("../user_c/user_c.elf").exists() {
+    let elf_path = if std::path::Path::new("../user_js/user_js.elf").exists() {
+        "../user_js/user_js.elf"
+    } else if std::path::Path::new("../user_c/user_c.elf").exists() {
         "../user_c/user_c.elf"
     } else {
         "../user_app/target/x86_64-unknown-none/release/user_app"
     };
     let user_elf = Arc::new(
         std::fs::read(elf_path)
-            .expect("Compile o programa User-Space antes (user_c/build.sh ou user_app/build.sh)"),
+            .expect("Compile o programa User-Space antes (user_js/build.sh, user_c/build.sh ou user_app/build.sh)"),
     );
 
     let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs
