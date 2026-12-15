@@ -31,9 +31,9 @@ pub unsafe fn setup_long_mode(vcpu: &VcpuFd, mem_ptr: *mut u8) {
     let mut sregs = vcpu.get_sregs().expect("Falha ao ler sregs");
 
     sregs.cr3 = 0x1000;     // Endereço base da Tabela PML4
-    sregs.cr4 = 0x20;       // Ativar PAE (Physical Address Extension)
+    sregs.cr4 = 0x620;      // PAE (0x20) | OSFXSR (0x200) | OSXMMEXCPT (0x400) -> Habilita SSE/XMM
     sregs.efer = 0x500;     // Ativar LME (Long Mode Enable) e LMA (Long Mode Active)
-    sregs.cr0 = 0x80000001; // Ativar PG (Paging) e PE (Protection Enable)
+    sregs.cr0 = 0x80000033; // PG | NE | ET | MP | PE (FPU/SSE habilitados)
 
     // Configurar Segmentos baseados na GDT que criamos
     let mut seg = kvm_segment {

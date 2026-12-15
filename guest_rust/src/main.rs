@@ -90,8 +90,13 @@ pub extern "C" fn _start() -> ! {
                     loaded.entry,
                     loaded.brk_start
                 );
+
+                // Monta o layout inicial da stack Linux x86_64 (argc, argv, envp, auxv)
+                // necessário para a glibc (__libc_start_main) inicializar TLS e auxv
+                let user_rsp = setup_linux_user_stack(0x1800000, &loaded);
+
                 serial_println!("[TaoOS] Saltando para Ring 3 (User-Space)...");
-                syscall::enter_ring3(loaded.entry, 0x1800000);
+                syscall::enter_ring3(loaded.entry, user_rsp);
             }
             Err(e) => {
                 serial_println!("[TaoOS ERRO ELF] {}", e);
@@ -109,4 +114,68 @@ fn panic(info: &PanicInfo) -> ! {
         asm!("hlt");
     }
     loop {}
+}
+
+/// Monta a stack inicial padrão da ABI Linux x86_64 para processos User-Space:
+/// [RSP] -> argc, argv[0], NULL, envp(NULL), auxv(...)
+unsafe fn setup_linux_user_stack(stack_top: u64, loaded: &elf::LoadedElf) -> u64 {
+    let mut sp = stack_top;
+
+    // 1. 16 bytes aleatórios para AT_RANDOM (usado pelo stack canary da glibc)
+    sp -= 16;
+    let rand_ptr = sp;
+    let rand_slice = core::slice::from_raw_parts_mut(rand_ptr as *mut u8, 16);
+    for (i, b) in rand_slice.iter_mut().enumerate() {
+        *b = (0xA5u8).wrapping_add(i as u8);
+    }
+
+    // 2. String argv[0] = "taoos-app\0"
+    let arg0 = b"taoos-app\0";
+    sp -= arg0.len() as u64;
+    let arg0_ptr = sp;
+    core::ptr::copy_nonoverlapping(arg0.as_ptr(), arg0_ptr as *mut u8, arg0.len());
+
+    // Alinha stack em 16 bytes
+    sp &= !0xF;
+
+    let push_u64 = |sp_ref: &mut u64, val: u64| {
+        *sp_ref -= 8;
+        *(*sp_ref as *mut u64) = val;
+    };
+
+    // Auxiliary Vector (auxv) - de trás para frente
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, 0);                  // AT_NULL (0)
+    push_u64(&mut sp, rand_ptr);
+    push_u64(&mut sp, 25);                 // AT_RANDOM (25)
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, 14);                 // AT_EGID (14)
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, 13);                 // AT_GID (13)
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, 12);                 // AT_EUID (12)
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, 11);                 // AT_UID (11)
+    push_u64(&mut sp, loaded.entry);
+    push_u64(&mut sp, 9);                  // AT_ENTRY (9)
+    push_u64(&mut sp, 4096);
+    push_u64(&mut sp, 6);                  // AT_PAGESZ (6)
+    push_u64(&mut sp, loaded.phnum);
+    push_u64(&mut sp, 5);                  // AT_PHNUM (5)
+    push_u64(&mut sp, loaded.phent);
+    push_u64(&mut sp, 4);                  // AT_PHENT (4)
+    push_u64(&mut sp, loaded.phdr_vaddr);
+    push_u64(&mut sp, 3);                  // AT_PHDR (3)
+
+    // envp = [NULL]
+    push_u64(&mut sp, 0);
+
+    // argv = [arg0_ptr, NULL]
+    push_u64(&mut sp, 0);
+    push_u64(&mut sp, arg0_ptr);
+
+    // argc = 1
+    push_u64(&mut sp, 1);
+
+    sp
 }

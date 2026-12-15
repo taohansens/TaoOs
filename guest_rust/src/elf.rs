@@ -40,6 +40,9 @@ struct Elf64Phdr {
 pub struct LoadedElf {
     pub entry: u64,
     pub brk_start: u64,
+    pub phdr_vaddr: u64,
+    pub phent: u64,
+    pub phnum: u64,
 }
 
 pub unsafe fn load_elf(elf_base: *const u8, elf_len: usize) -> Result<LoadedElf, &'static str> {
@@ -107,5 +110,8 @@ pub unsafe fn load_elf(elf_base: *const u8, elf_len: usize) -> Result<LoadedElf,
     Ok(LoadedElf {
         entry: ehdr.e_entry,
         brk_start,
+        phdr_vaddr: USER_SPACE_MIN + ehdr.e_phoff,
+        phent: ehdr.e_phentsize as u64,
+        phnum: ehdr.e_phnum as u64,
     })
 }

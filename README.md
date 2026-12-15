@@ -153,8 +153,9 @@ TaoOS is being built step-by-step from scratch as an experimental bare-metal OS 
 - [x] **Step 2 — Guest Serial Driver & Real Heap Allocator**: `serial_println!` over `COM1` and `linked_list_allocator` (16 MB heap) supporting real `dealloc`. ([docs](docs/etapa-02-serial-e-alocador.md))
 - [x] **Step 3 — 64-bit IDT & Exception Handling**: Catch `#DE`, `#UD`, `#DF`, `#GP`, and `#PF` (with `CR2`) cleanly over serial instead of triple-faulting. ([docs](docs/etapa-03-idt-e-excecoes.md))
 - [x] **Step 4 — Ring 3 User-Space & `syscall`/`sysretq`**: Configured `STAR`/`LSTAR`/`SFMASK` MSRs, GDT Ring 3 selectors, and TSS so user programs run isolated in Ring 3. ([docs](docs/etapa-04-ring3-e-syscalls.md))
-- [ ] **Step 5 — ELF64 Loader & Linux Syscall Compatibility**: Load and execute external static ELF64 binaries inside TaoOS (`brk`, `mmap`, `write`, `exit`, `openat`, `futex`, `epoll`).
-- [ ] **Step 6 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run full runtimes like Node.js natively.
+- [x] **Step 5 — ELF64 Loader & `sys_brk`**: Loaded and executed external static ELF64 binaries inside TaoOS (`PT_LOAD`, `.bss` zeroing, `sys_brk`). ([docs](docs/etapa-05-elf64-loader.md))
+- [x] **Step 6 — Linux `libc` (`glibc`) Compatibility**: Running real static C binaries (`printf`, `malloc`/`free`, `exit(0)`) with `auxv`, SSE/XMM (`CR4.OSFXSR`), `arch_prctl` (`FS_BASE`), `mmap`, `fstat`, `uname`, `getrandom`, and `exit_group`. ([docs](docs/etapa-06-libc-e-syscalls-linux.md))
+- [ ] **Step 7 — VirtIO-Net & TCP/IP (`smoltcp`)**: Give TaoOS direct networking to serve HTTP APIs and run larger runtimes natively.
 
 See [`docs/`](docs/README.md) for detailed technical notes on each step.
 

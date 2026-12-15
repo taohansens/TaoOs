@@ -28,6 +28,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - Anatomia do cabeçalho `Elf64Ehdr` e segmentos `PT_LOAD` (cópia + zeragem de `.bss`).
    - Isolamento de faixa de memória User-Space (`0x2400000..0x4000000`) e implementação da syscall Linux `sys_brk` (`12`).
 
+6. **[Etapa 6 — Compatibilidade com `libc` (C Real com `printf` e `malloc`)](etapa-06-libc-e-syscalls-linux.md)**
+   - Stack inicial Linux (`argc`, `argv`, `envp`, `auxv` com `AT_RANDOM` e `AT_PAGESZ`).
+   - `arch_prctl` (`MSR_FS_BASE` para TLS), `mmap` anônimo, `writev`, `uname`, `getrandom` (`rdtsc`) e `exit_group`.
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)

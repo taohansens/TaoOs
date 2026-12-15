@@ -128,6 +128,15 @@ pub extern "C" fn tao_exception_handler(frame: &ExceptionFrame) {
         }
         serial_println!("  CR2 (Addr) : 0x{:016x}", cr2);
     }
+
+    // Imprime os primeiros 4 valores no topo da stack para rastrear quem chamou (callers)
+    if frame.rsp >= 0x100000 && frame.rsp < 0x3FF0000 {
+        serial_println!("  Stack top  :");
+        for i in 0..4 {
+            let val = unsafe { *((frame.rsp as *const u64).add(i)) };
+            serial_println!("    [RSP+{:02}] = 0x{:016x}", i * 8, val);
+        }
+    }
     serial_println!("========================================================\n");
 }
 

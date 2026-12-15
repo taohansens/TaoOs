@@ -62,10 +62,12 @@ fn spawn_microvm(_worker_id: usize, code: Arc<Vec<u8>>, user_elf: Arc<Vec<u8>>, 
             VcpuExit::IoOut(addr, data) => {
                 match addr {
                     0x3f8 => {
-                        // Porta Serial COM1: o Guest escreve logs/debug byte a byte aqui
+                        // Porta Serial COM1: faz flush apenas ao encontrar '\n' para reduzir syscalls no Host
                         let mut stdout = std::io::stdout();
                         let _ = stdout.write_all(data);
-                        let _ = stdout.flush();
+                        if data.contains(&b'\n') {
+                            let _ = stdout.flush();
+                        }
                     }
                     0x99 => {
                         exec_time = start_time.elapsed();
@@ -99,9 +101,14 @@ fn main() {
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
+    let elf_path = if std::path::Path::new("../user_c/user_c.elf").exists() {
+        "../user_c/user_c.elf"
+    } else {
+        "../user_app/target/x86_64-unknown-none/release/user_app"
+    };
     let user_elf = Arc::new(
-        std::fs::read("../user_app/target/x86_64-unknown-none/release/user_app")
-            .expect("Compile o user_app antes: cd ../user_app && ./build.sh"),
+        std::fs::read(elf_path)
+            .expect("Compile o programa User-Space antes (user_c/build.sh ou user_app/build.sh)"),
     );
 
     let num_instances = 1; // 1 instância para ler o console serial COM1 sem embaralhar logs
