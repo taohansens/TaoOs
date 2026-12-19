@@ -188,20 +188,43 @@ pub extern "C" fn tao_syscall_dispatch(ctx: &mut CpuContext) {
     let arg3 = ctx.rdx;
 
     match num {
+        // 0: Linux sys_read(fd, buf, count)
+        0 => {
+            #[cfg(feature = "net")]
+            if arg1 >= 3 {
+                ctx.rax = crate::virtio_net::sock_recv(arg1, arg2 as *mut u8, arg3 as usize);
+                return;
+            }
+            ctx.rax = (-9i64) as u64;
+        }
         // 1: Linux sys_write(fd, buf, count)
         1 => {
             let fd = arg1;
             let buf = arg2 as *const u8;
             let count = arg3 as usize;
-            ctx.rax = if fd == 1 || fd == 2 {
+            if fd == 1 || fd == 2 {
                 let slice = unsafe { core::slice::from_raw_parts(buf, count) };
                 if let Ok(s) = core::str::from_utf8(slice) {
                     serial_print!("{}", s);
                 }
-                count as u64
+                ctx.rax = count as u64;
             } else {
-                (-9i64) as u64
-            };
+                #[cfg(feature = "net")]
+                if fd >= 3 {
+                    ctx.rax = crate::virtio_net::sock_send(fd, buf, count);
+                    return;
+                }
+                ctx.rax = (-9i64) as u64;
+            }
+        }
+        // 3: Linux sys_close(fd)
+        3 => {
+            #[cfg(feature = "net")]
+            if arg1 >= 3 {
+                ctx.rax = crate::virtio_net::sock_close(arg1);
+                return;
+            }
+            ctx.rax = 0;
         }
         // 5: Linux sys_fstat(fd, statbuf)
         5 => {
@@ -288,6 +311,46 @@ pub extern "C" fn tao_syscall_dispatch(ctx: &mut CpuContext) {
         // 39: sys_getpid | 186: sys_gettid
         39 => ctx.rax = 1,
         186 => ctx.rax = sched::current_tid(),
+        // 41..54: Linux Socket Syscalls (TCP/IP via VirtIO-Net + smoltcp)
+        41 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_socket(); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        43 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_accept(arg1); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        44 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_send(arg1, arg2 as *const u8, arg3 as usize); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        45 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_recv(arg1, arg2 as *mut u8, arg3 as usize); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        49 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_bind(arg1, arg2); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        50 => {
+            #[cfg(feature = "net")]
+            { ctx.rax = crate::virtio_net::sock_listen(arg1); }
+            #[cfg(not(feature = "net"))]
+            { ctx.rax = (-38i64) as u64; }
+        }
+        54 => {
+            ctx.rax = 0; // sys_setsockopt (SO_REUSEADDR, etc.)
+        }
         // 56: Linux sys_clone(flags, child_stack, parent_tid, child_tid, tls)
         56 => {
             ctx.rax = sched::sys_clone(ctx);

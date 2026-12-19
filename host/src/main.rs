@@ -68,7 +68,7 @@ fn spawn_microvm(
 
     let mut exec_time = Duration::ZERO;
     let mut result_json = String::new();
-    let mut vnet = virtio_net::VirtioNetHost::new();
+    let mut vnet = virtio_net::VirtioNetHost::new(quiet_serial);
     let start_time = Instant::now(); 
 
     loop {
@@ -159,7 +159,9 @@ fn main() {
     println!("========================================================\n");
 
     let code = Arc::new(std::fs::read("../guest_rust/target/guest.bin").unwrap());
-    let elf_path = if std::path::Path::new("../user_threads/user_threads.elf").exists() {
+    let elf_path = if std::path::Path::new("../user_http/user_http.elf").exists() {
+        "../user_http/user_http.elf"
+    } else if std::path::Path::new("../user_threads/user_threads.elf").exists() {
         "../user_threads/user_threads.elf"
     } else if std::path::Path::new("../user_js/user_js.elf").exists() {
         "../user_js/user_js.elf"

@@ -44,6 +44,10 @@ Esta pasta documenta, etapa por etapa, como o **TaoOS** está sendo construído 
    - Mapeamento MMIO em `0xD000_0000`, Virtqueues RX/TX Zero-Copy e Gateway User-Space (`10.0.2.2`) sem `tap0`.
    - Driver modular (`feature = "net"`) validado com ARP + ICMP Ping (`10.0.2.15` ↔ `10.0.2.2`).
 
+10. **[Etapa 10 — Sockets POSIX em Ring 3 e Servidor HTTP TCP](etapa-10-sockets-e-servidor-http.md)**
+   - Exposição das syscalls `socket`, `bind`, `listen`, `accept`, `read`/`recvfrom`, `write`/`sendto` e `close` sobre `smoltcp`.
+   - Servidor HTTP em C (`user_http.elf`) respondendo `HTTP/1.1 200 OK` em JSON via `VirtIO-Net`.
+
 ---
 
 ## Mapa de Memória Atual (64 MB Totais)

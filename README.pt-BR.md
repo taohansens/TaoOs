@@ -158,7 +158,7 @@ O TaoOS está sendo construído passo a passo do zero como um projeto experiment
 - [x] **Etapa 7 — Benchmark Real (`QuickJS` ES2023)**: Execução da engine JavaScript completa de 2,1 MB em Ring 3 (~2,4 ms de execução JS). ([docs](docs/etapa-07-quickjs-benchmark.md))
 - [x] **Etapa 8 — Multithreading Preemptivo Real**: `KVM_CREATE_IRQCHIP` + `PIT2` 500 Hz, escalonador Round-Robin com troca de `FS_BASE`, `clone`, `futex` e execução real de `pthread_create`/`pthread_mutex_lock`/`pthread_join`. ([docs](docs/etapa-08-multithreading-preemptivo.md))
 - [x] **Etapa 9 — `VirtIO-Net` (MMIO) & TCP/IP (`smoltcp`)**: Driver `VirtIO-MMIO` modular em `0xD000_0000` com Virtqueues RX/TX zero-copy, pilha IPv4 `smoltcp` (`10.0.2.15/24`) e gateway em user-space (`10.0.2.2`) validado com ARP + ICMP Ping. ([docs](docs/etapa-09-virtio-net-e-smoltcp.md))
-- [ ] **Etapa 10 — Sockets em User-Space & Servidor HTTP / Ponte de Internet**: Expor syscalls `socket`/`bind`/`listen`/`accept`/`recv`/`send` para o Ring 3 e conectar o tráfego TCP à rede real via Host.
+- [x] **Etapa 10 — Sockets POSIX em User-Space & Servidor HTTP**: Syscalls `socket`/`bind`/`listen`/`accept`/`read`/`write`/`close` expostas para o Ring 3 sobre `smoltcp` + `VirtIO-Net`, servindo uma API HTTP JSON real em C (`user_http.elf`). ([docs](docs/etapa-10-sockets-e-servidor-http.md))
 
 Veja a pasta [`docs/`](docs/README.md) para as anotações técnicas detalhadas de cada etapa.
 

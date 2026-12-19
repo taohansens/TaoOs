@@ -2,9 +2,9 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
-use smoltcp::iface::{Config, Interface, SocketSet};
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
-use smoltcp::socket::icmp;
+use smoltcp::socket::{icmp, tcp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{EthernetAddress, Icmpv4Packet, Icmpv4Repr, IpAddress, IpCidr, Ipv4Address};
 
@@ -127,7 +127,6 @@ impl VirtioNetDriver {
                 return None;
             }
 
-            // Reset & Negotiate VirtIO v2
             mmio_write32(0x070, 0);
             mmio_write32(0x070, 1 | 2); // ACKNOWLEDGE | DRIVER
             mmio_write32(0x024, 0);
@@ -148,7 +147,7 @@ impl VirtioNetDriver {
             Self::setup_queue(1, &tx_q);
 
             mmio_write32(0x070, 1 | 2 | 8 | 4); // DRIVER_OK
-            mmio_write32(0x050, 0); // Kick RX queue
+            mmio_write32(0x050, 0);
 
             Some(Self { mac, rx_q, tx_q })
         }
@@ -168,7 +167,7 @@ impl VirtioNetDriver {
         mmio_write32(0x094, (avail_addr >> 32) as u32);
         mmio_write32(0x0A0, used_addr as u32);
         mmio_write32(0x0A4, (used_addr >> 32) as u32);
-        mmio_write32(0x044, 1); // QueueReady
+        mmio_write32(0x044, 1);
     }
 }
 
@@ -187,7 +186,6 @@ impl<'a> RxToken for VirtioRxToken<'a> {
         let payload_len = self.frame_len.saturating_sub(VIRTIO_NET_HDR_SIZE);
         let res = f(&mut buf[VIRTIO_NET_HDR_SIZE..VIRTIO_NET_HDR_SIZE + payload_len]);
 
-        // Devolve buffer para a Avail Ring da fila RX
         unsafe {
             let avail_idx = read_volatile(&self.q.avail.idx);
             let slot = (avail_idx as usize) % QUEUE_SIZE;
@@ -221,7 +219,7 @@ impl<'a> TxToken for VirtioTxToken<'a> {
             let slot = (avail_idx as usize) % QUEUE_SIZE;
             write_volatile(&mut self.q.avail.ring[slot], desc_idx as u16);
             write_volatile(&mut self.q.avail.idx, avail_idx.wrapping_add(1));
-            mmio_write32(0x050, 1); // Kick TX queue -> VMExit MmioWrite para o Host!
+            mmio_write32(0x050, 1);
         }
         res
     }
@@ -259,6 +257,36 @@ impl Device for VirtioNetDriver {
     fn transmit(&mut self, _timestamp: Instant) -> Option<Self::TxToken<'_>> {
         Some(VirtioTxToken { q: &mut self.tx_q })
     }
+}
+
+// =========================================================================
+// Estado Global de Rede + Tabela de Sockets POSIX (fd >= 3) para Ring 3
+// =========================================================================
+
+struct SocketEntry {
+    handle: SocketHandle,
+    bound_port: u16,
+}
+
+struct NetState {
+    dev: VirtioNetDriver,
+    iface: Interface,
+    sockets: SocketSet<'static>,
+    fd_table: Vec<Option<SocketEntry>>, // fd = índice + 3
+    tick_ms: i64,
+}
+
+static mut NET_STATE: Option<NetState> = None;
+
+#[inline]
+unsafe fn net_mut() -> Option<&'static mut NetState> {
+    (&mut *core::ptr::addr_of_mut!(NET_STATE)).as_mut()
+}
+
+fn poll_net(net: &mut NetState) {
+    net.tick_ms += 1;
+    let ts = Instant::from_millis(net.tick_ms);
+    net.iface.poll(ts, &mut net.dev, &mut net.sockets);
 }
 
 pub fn init_and_ping_test() {
@@ -326,5 +354,165 @@ pub fn init_and_ping_test() {
                 }
             }
         }
+    }
+
+    sockets.remove(icmp_handle);
+
+    unsafe {
+        *core::ptr::addr_of_mut!(NET_STATE) = Some(NetState {
+            dev,
+            iface,
+            sockets,
+            fd_table: Vec::new(),
+            tick_ms: 200,
+        });
+    }
+}
+
+pub fn sock_socket() -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-19i64) as u64, // -ENODEV
+    };
+    let rx = tcp::SocketBuffer::new(vec![0; 4096]);
+    let tx = tcp::SocketBuffer::new(vec![0; 4096]);
+    let tcp_sock = tcp::Socket::new(rx, tx);
+    let handle = net.sockets.add(tcp_sock);
+
+    let idx = net.fd_table.len();
+    net.fd_table.push(Some(SocketEntry {
+        handle,
+        bound_port: 0,
+    }));
+    (idx + 3) as u64
+}
+
+pub fn sock_bind(fd: u64, sockaddr_ptr: u64) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    if idx >= net.fd_table.len() || net.fd_table[idx].is_none() {
+        return (-9i64) as u64;
+    }
+    // struct sockaddr_in: sin_family (2B), sin_port (2B big-endian)
+    let port_be = unsafe { *((sockaddr_ptr as *const u8).add(2) as *const u16) };
+    let port = u16::from_be(port_be);
+    net.fd_table[idx].as_mut().unwrap().bound_port = port;
+    0
+}
+
+pub fn sock_listen(fd: u64) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    let entry = match net.fd_table.get(idx).and_then(|e| e.as_ref()) {
+        Some(e) => e,
+        None => return (-9i64) as u64,
+    };
+    let port = entry.bound_port;
+    let sock = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+    if sock.listen(port).is_err() {
+        return (-22i64) as u64;
+    }
+    unsafe { mmio_write32(0x054, port as u32); }
+    poll_net(net);
+    0
+}
+
+pub fn sock_accept(fd: u64) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    let handle = match net.fd_table.get(idx).and_then(|e| e.as_ref()) {
+        Some(e) => e.handle,
+        None => return (-9i64) as u64,
+    };
+
+    // Solicita ao Host (MMIO reg 0x050 = 0) para entregar conexões pendentes e faz polling até Established
+    for _ in 0..5000 {
+        unsafe { mmio_write32(0x050, 0); }
+        poll_net(net);
+        let sock = net.sockets.get_mut::<tcp::Socket>(handle);
+        if sock.is_active() && sock.may_recv() {
+            return fd;
+        }
+    }
+    (-11i64) as u64 // -EAGAIN
+}
+
+pub fn sock_recv(fd: u64, buf: *mut u8, len: usize) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    let handle = match net.fd_table.get(idx).and_then(|e| e.as_ref()) {
+        Some(e) => e.handle,
+        None => return (-9i64) as u64,
+    };
+
+    for _ in 0..2000 {
+        unsafe { mmio_write32(0x050, 0); }
+        poll_net(net);
+        let sock = net.sockets.get_mut::<tcp::Socket>(handle);
+        if sock.can_recv() {
+            let dst = unsafe { core::slice::from_raw_parts_mut(buf, len) };
+            return match sock.recv_slice(dst) {
+                Ok(n) => n as u64,
+                Err(_) => (-5i64) as u64,
+            };
+        }
+        if !sock.may_recv() {
+            return 0; // EOF
+        }
+    }
+    0
+}
+
+pub fn sock_send(fd: u64, buf: *const u8, len: usize) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    let handle = match net.fd_table.get(idx).and_then(|e| e.as_ref()) {
+        Some(e) => e.handle,
+        None => return (-9i64) as u64,
+    };
+
+    let src = unsafe { core::slice::from_raw_parts(buf, len) };
+    let sock = net.sockets.get_mut::<tcp::Socket>(handle);
+    let sent = match sock.send_slice(src) {
+        Ok(n) => n,
+        Err(_) => return (-32i64) as u64, // -EPIPE
+    };
+    for _ in 0..10 {
+        poll_net(net);
+    }
+    sent as u64
+}
+
+pub fn sock_close(fd: u64) -> u64 {
+    let net = match unsafe { net_mut() } {
+        Some(n) => n,
+        None => return (-9i64) as u64,
+    };
+    let idx = (fd as usize).wrapping_sub(3);
+    if let Some(entry) = net.fd_table.get_mut(idx).and_then(|slot| slot.take()) {
+        let sock = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+        sock.close();
+        for _ in 0..10 {
+            poll_net(net);
+        }
+        net.sockets.remove(entry.handle);
+        0
+    } else {
+        (-9i64) as u64
     }
 }
